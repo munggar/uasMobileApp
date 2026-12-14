@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "TOUCHLINE Web (local API key)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "deviceId": "chrome",
+      "toolArgs": [
+        "--web-port=80",
+        "--dart-define-from-file=api_keys.local.json"
+      ]
+    }
+  ]
+}
