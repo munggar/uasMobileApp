@@ -34,9 +34,9 @@ Flutter 3.47.5 supports `--dart-define-from-file`. For a persistent local setup,
 Set-Location 'C:\SMT 5\Mobile App\apk2\project_uas'
 Copy-Item api_keys.example.json api_keys.local.json
 notepad api_keys.local.json
-flutter run -d chrome --web-hostname=localhost --web-port=80 --dart-define-from-file=api_keys.local.json
+.\run_touchline_web.ps1
 ```
 
-The local file must contain the exact key `FOOTBALL_DATA_API_KEY` with the API key as its JSON string value. `.gitignore` excludes `api_keys.local.json`; verify it remains untracked before committing. The current Flutter Web instance is using port 80. Stop it from its Flutter terminal with `q` or `Ctrl+C` before starting another one. A non-default port or `127.0.0.1` hostname will not match the observed allow-origin.
+The local file must contain the exact key `FOOTBALL_DATA_API_KEY` with the API key as its JSON string value. `.gitignore` excludes `api_keys.local.json`; verify it remains untracked before committing. When a SportMonks token is configured, the script starts its local proxy and Flutter Web on port 80. Stop it from its Flutter terminal with `q` or `Ctrl+C` before starting another one. A non-default port or `127.0.0.1` hostname will not match the observed allow-origin.
 
 This method prevents the local key file from being committed by accident, but it does not protect the key in a distributed application: Flutter embeds compile-time defines in the web bundle/APK. Use an HTTPS backend proxy for public deployment.

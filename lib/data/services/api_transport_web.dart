@@ -8,10 +8,10 @@ ApiTransport createApiTransport() => WebApiTransport();
 
 class WebApiTransport implements ApiTransport {
   @override
-  Future<ApiResponse> get(Uri uri, String token) async {
+  Future<ApiResponse> get(Uri uri, Map<String, String> requestHeaders) async {
     try {
       final headers = web.Headers();
-      for (final entry in apiRequestHeaders(token).entries) {
+      for (final entry in requestHeaders.entries) {
         headers.append(entry.key, entry.value);
       }
       final response = await web.window

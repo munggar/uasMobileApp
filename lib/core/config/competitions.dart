@@ -11,6 +11,7 @@ class Competition {
     this.mark,
     this.emblemUrl, {
     this.standingsSupported = true,
+    this.providerOnly = false,
   });
 
   final String code;
@@ -21,6 +22,7 @@ class Competition {
   final String mark;
   final String emblemUrl;
   final bool standingsSupported;
+  final bool providerOnly;
 }
 
 const competitions = <Competition>[
@@ -132,6 +134,17 @@ const competitions = <Competition>[
     'INGGRIS',
     'PL',
     'https://crests.football-data.org/PL.png',
+  ),
+  Competition(
+    'ID1',
+    0,
+    'Liga 1 Indonesia',
+    'Liga 1',
+    'INDONESIA',
+    'ID1',
+    '',
+    standingsSupported: false,
+    providerOnly: true,
   ),
 ];
 

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -59,6 +60,101 @@ void main() {
     );
   });
 
+  test('match events parse goals, assists, cards, and stoppage time', () {
+    final match = Match.fromJson({
+      'id': 42,
+      'utcDate': '2026-12-03T12:00:00Z',
+      'status': 'FINISHED',
+      'homeTeam': {'name': 'Home FC'},
+      'awayTeam': {'name': 'Away FC'},
+      'goals': [
+        {
+          'minute': 90,
+          'injuryTime': 3,
+          'team': {'name': 'Home FC'},
+          'scorer': {'name': 'Scorer'},
+          'assist': {'name': 'Assister'},
+        },
+      ],
+      'bookings': [
+        {
+          'minute': 62,
+          'team': {'name': 'Away FC'},
+          'player': {'name': 'Booked Player'},
+          'card': 'YELLOW',
+        },
+      ],
+    });
+
+    expect(match.events, hasLength(2));
+    expect(match.events.first.player, 'Booked Player');
+    expect(match.events.first.minuteLabel, '62′');
+    expect(match.events.last.player, 'Scorer');
+    expect(match.events.last.assist, 'Assister');
+    expect(match.events.last.minuteLabel, '90+3′');
+  });
+
+  test('SportMonks fixtures normalize Liga 1 metadata and score fields', () {
+    final match = Match.fromSportMonksJson({
+      'id': 801,
+      'starting_at': '2026-12-03 14:00:00',
+      'state': {'developer_name': 'FT'},
+      'participants': [
+        {
+          'name': 'Persija Jakarta',
+          'image_path': 'https://example.test/persija.png',
+          'meta': {'location': 'home'},
+        },
+        {
+          'name': 'Persib Bandung',
+          'meta': {'location': 'away'},
+        },
+      ],
+      'league': {
+        'name': 'Liga 1',
+        'country': {'name': 'Indonesia'},
+      },
+      'scores': [
+        {
+          'description': 'CURRENT',
+          'score': {'goals': 2, 'participant': 'home'},
+        },
+        {
+          'description': 'CURRENT',
+          'score': {'goals': 1, 'participant': 'away'},
+        },
+      ],
+      'events': [
+        {
+          'type_id': 14,
+          'minute': 36,
+          'extra_minute': 2,
+          'player_name': 'Goal Scorer',
+          'related_player_name': 'Assist Provider',
+          'participant': {'name': 'Persija Jakarta'},
+        },
+        {
+          'type_id': 19,
+          'minute': 62,
+          'player_name': 'Booked Player',
+          'participant': {'name': 'Persib Bandung'},
+        },
+      ],
+    });
+
+    expect(match.source, 'sportmonks');
+    expect(match.status, 'FINISHED');
+    expect(match.competitionCode, 'ID1');
+    expect(match.homeScore, 2);
+    expect(match.awayScore, 1);
+    expect(match.homeCrest, 'https://example.test/persija.png');
+    expect(match.events, hasLength(2));
+    expect(match.events.first.minuteLabel, '36+2′');
+    expect(match.events.first.player, 'Goal Scorer');
+    expect(match.events.first.assist, 'Assist Provider');
+    expect(match.events.last.card, 'YELLOW');
+  });
+
   test(
     'competition options put Semua first and use complete display names',
     () {
@@ -76,6 +172,7 @@ void main() {
         'UEFA European Championship',
         'Serie A',
         'Premier League',
+        'Liga 1 Indonesia',
       ]);
       expect(competitionDisplayName('CL'), 'UEFA Champions League');
     },
@@ -129,6 +226,15 @@ void main() {
         ).single.matches.single.id,
         12,
       );
+      final allStatuses = filterAndGroupMatches(
+        groups,
+        date: date,
+        status: MatchStatusFilter.all,
+      );
+      expect(
+        allStatuses.expand((group) => group.matches).map((match) => match.id),
+        [10, 11, 12],
+      );
       expect(
         filterAndGroupMatches(
           groups,
@@ -167,12 +273,19 @@ void main() {
         date: date,
       );
 
-      expect(first, hasLength(12));
+      expect(first, hasLength(13));
       expect(
-        second.every((group) => group.matches.isEmpty && group.error == null),
+        second
+            .where((group) => group.code != 'ID1')
+            .every((group) => group.matches.isEmpty && group.error == null),
         isTrue,
       );
-      expect(transport.requests, 1);
+      expect(second.last.code, 'ID1');
+      expect(second.last.error?.kind, ApiFailureKind.configuration);
+      expect(
+        transport.requestUris.where((uri) => uri.path == '/v4/matches'),
+        hasLength(1),
+      );
     },
   );
 
@@ -184,7 +297,10 @@ void main() {
         expect(uri.path, '/v4/matches');
         expect(
           uri.queryParameters['competitions'],
-          competitions.map((item) => item.code).join(','),
+          competitions
+              .where((item) => !item.providerOnly)
+              .map((item) => item.code)
+              .join(','),
         );
         return const ApiResponse(
           200,
@@ -199,14 +315,399 @@ void main() {
         date: date,
       );
 
-      expect(groups, hasLength(12));
+      expect(groups, hasLength(13));
       expect(groups.first.code, 'WC');
       expect(groups.first.matches.single.stage, 'GROUP_STAGE');
       expect(groups.first.matches.single.group, 'GROUP_A');
-      expect(groups.last.code, 'PL');
-      expect(groups.last.matches.single.competitionEmblem, contains('/PL.png'));
+      expect(groups[11].code, 'PL');
+      expect(groups[11].matches.single.competitionEmblem, contains('/PL.png'));
       expect(api.snapshotFor(api.matchesKey('PL', date: date)), isNotNull);
       expect(transport.requests, 1);
+    },
+  );
+
+  test(
+    'three providers load together, enrich existing matches, and add Liga 1',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final kickoff = DateTime(2026, 12, 3, 14).toUtc().toIso8601String();
+      final transport = _TestTransport((uri) {
+        if (uri.host == 'api.football-data.org') {
+          return ApiResponse(
+            200,
+            jsonEncode({
+              'matches': [
+                {
+                  'id': 42,
+                  'utcDate': kickoff,
+                  'status': 'SCHEDULED',
+                  'competition': {'code': 'PL', 'name': 'Premier League'},
+                  'homeTeam': {'name': 'Arsenal'},
+                  'awayTeam': {'name': 'Chelsea'},
+                },
+              ],
+            }),
+          );
+        }
+        if (uri.host == 'v3.football.api-sports.io') {
+          if (uri.queryParameters['id'] == '501') {
+            return ApiResponse(
+              200,
+              jsonEncode({
+                'response': [
+                  {
+                    'fixture': {
+                      'id': 501,
+                      'date': kickoff,
+                      'status': {'short': 'NS'},
+                    },
+                    'league': {'id': 274, 'name': 'Liga 1'},
+                    'teams': {
+                      'home': {'name': 'Persija Jakarta'},
+                      'away': {'name': 'Persib Bandung'},
+                    },
+                    'goals': {'home': null, 'away': null},
+                  },
+                ],
+              }),
+            );
+          }
+          return ApiResponse(
+            200,
+            jsonEncode({
+              'response': [
+                {
+                  'fixture': {
+                    'id': 500,
+                    'date': kickoff,
+                    'status': {'short': 'FT'},
+                    'venue': {'name': 'Emirates Stadium'},
+                  },
+                  'league': {
+                    'id': 39,
+                    'name': 'Premier League',
+                    'logo': 'https://example.test/pl.png',
+                  },
+                  'teams': {
+                    'home': {
+                      'name': 'Arsenal',
+                      'logo': 'https://example.test/arsenal.png',
+                    },
+                    'away': {'name': 'Chelsea'},
+                  },
+                  'goals': {'home': 2, 'away': 1},
+                  'score': {
+                    'fulltime': {'home': 2, 'away': 1},
+                  },
+                },
+                {
+                  'fixture': {
+                    'id': 501,
+                    'date': kickoff,
+                    'status': {'short': 'NS'},
+                  },
+                  'league': {'id': 274, 'name': 'Liga 1'},
+                  'teams': {
+                    'home': {'name': 'Persija Jakarta'},
+                    'away': {'name': 'Persib Bandung'},
+                  },
+                  'goals': {'home': null, 'away': null},
+                  'score': {
+                    'fulltime': {'home': null, 'away': null},
+                  },
+                },
+              ],
+            }),
+          );
+        }
+        if (uri.host == 'api.sportmonks.com') {
+          return ApiResponse(
+            200,
+            jsonEncode({
+              'data': [
+                {
+                  'id': 700,
+                  'starting_at': kickoff,
+                  'state': {'developer_name': 'NS'},
+                  'participants': [
+                    {
+                      'name': 'Persija Jakarta',
+                      'meta': {'location': 'home'},
+                    },
+                    {
+                      'name': 'Persib Bandung',
+                      'meta': {'location': 'away'},
+                    },
+                  ],
+                  'league': {
+                    'name': 'Liga 1',
+                    'country': {'name': 'Indonesia'},
+                  },
+                  'scores': [],
+                },
+              ],
+            }),
+          );
+        }
+        fail('Unexpected provider host: ${uri.host}');
+      });
+
+      final date = DateTime(2026, 12, 3);
+      final api = FootballApi(
+        token: 'football-data-test',
+        apiFootballToken: 'api-football-test',
+        sportMonksToken: 'sportmonks-test',
+        transport: transport,
+      );
+      final groups = await api.matchesForCompetitions([
+        'PL',
+        'ID1',
+      ], date: date);
+      final premierLeague = groups.singleWhere((group) => group.code == 'PL');
+      final liga1 = groups.singleWhere((group) => group.code == 'ID1');
+
+      final apiFootballRequests = transport.requestUris
+          .where((uri) => uri.host == 'v3.football.api-sports.io')
+          .toList();
+      expect(apiFootballRequests, isNotEmpty);
+      expect(
+        apiFootballRequests.every(
+          (uri) =>
+              uri.queryParameters.containsKey('date') &&
+              uri.queryParameters['timezone'] == 'UTC',
+        ),
+        isTrue,
+      );
+      expect(
+        transport.requestUris.map((uri) => uri.host).toSet(),
+        containsAll([
+          'api.football-data.org',
+          'v3.football.api-sports.io',
+          'api.sportmonks.com',
+        ]),
+      );
+      expect(
+        transport.requestHeaders.any(
+          (headers) => headers['x-apisports-key'] == 'api-football-test',
+        ),
+        isTrue,
+      );
+      expect(
+        transport.requestHeaders.any(
+          (headers) => headers['Authorization'] == 'sportmonks-test',
+        ),
+        isTrue,
+      );
+      expect(premierLeague.matches.single.id, 42);
+      expect(premierLeague.matches.single.homeScore, 2);
+      expect(premierLeague.matches.single.status, 'FINISHED');
+      expect(
+        premierLeague.matches.single.homeCrest,
+        'https://example.test/arsenal.png',
+      );
+      expect(liga1.matches, hasLength(1));
+      expect(liga1.matches.single.source, 'api-football');
+      expect(liga1.matches.single.competitionCode, 'ID1');
+      expect(
+        (await api.matchFor(liga1.matches.single)).home,
+        'Persija Jakarta',
+      );
+    },
+  );
+
+  test(
+    'match detail supplements missing Football-Data events from API-Football',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      const kickoff = '2026-12-13T20:00:00Z';
+      final providerFixture = {
+        'fixture': {
+          'id': 900,
+          'date': kickoff,
+          'status': {'short': 'FT'},
+        },
+        'league': {'id': 140, 'name': 'La Liga'},
+        'teams': {
+          'home': {'name': 'Real Madrid'},
+          'away': {'name': 'Osasuna'},
+        },
+        'goals': {'home': 5, 'away': 0},
+        'score': {
+          'fulltime': {'home': 5, 'away': 0},
+        },
+      };
+      final transport = _TestTransport((uri) {
+        if (uri.host == 'api.football-data.org') {
+          return ApiResponse(
+            200,
+            jsonEncode({
+              'match': {
+                'id': 42,
+                'utcDate': kickoff,
+                'status': 'FINISHED',
+                'competition': {'name': 'La Liga', 'code': 'PD'},
+                'homeTeam': {'name': 'Real Madrid CF'},
+                'awayTeam': {'name': 'CA Osasuna'},
+                'score': {
+                  'fullTime': {'home': 5, 'away': 0},
+                },
+              },
+            }),
+          );
+        }
+        if (uri.host == 'v3.football.api-sports.io') {
+          if (uri.path.endsWith('/fixtures/events')) {
+            return const ApiResponse(
+              200,
+              '{"response":[{"time":{"elapsed":27,"extra":null},"team":{"name":"Real Madrid"},"player":{"name":"Goal Scorer"},"assist":{"name":"Assist Provider"},"type":"Goal","detail":"Normal Goal"}]}',
+            );
+          }
+          if (uri.queryParameters.containsKey('id')) {
+            return ApiResponse(
+              200,
+              jsonEncode({
+                'response': [providerFixture],
+              }),
+            );
+          }
+          if (uri.queryParameters.containsKey('date')) {
+            return ApiResponse(
+              200,
+              jsonEncode({
+                'response': [providerFixture],
+              }),
+            );
+          }
+        }
+        fail('Unexpected detail request: $uri');
+      });
+
+      final details =
+          await FootballApi(
+            token: 'football-data-test',
+            apiFootballToken: 'api-football-test',
+            transport: transport,
+          ).matchFor(
+            Match.fromJson({
+              'id': 42,
+              'utcDate': kickoff,
+              'status': 'FINISHED',
+              'competition': {'name': 'La Liga', 'code': 'PD'},
+              'homeTeam': {'name': 'Real Madrid CF'},
+              'awayTeam': {'name': 'CA Osasuna'},
+              'score': {
+                'fullTime': {'home': 5, 'away': 0},
+              },
+            }),
+          );
+
+      expect(details.id, 42);
+      expect(details.source, 'football-data');
+      expect(details.homeScore, 5);
+      expect(details.events, hasLength(1));
+      expect(details.events.single.player, 'Goal Scorer');
+      expect(details.events.single.assist, 'Assist Provider');
+      expect(details.events.single.minuteLabel, '27′');
+      expect(
+        transport.requestUris.any(
+          (uri) => uri.path.endsWith('/fixtures/events'),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'match detail supplements missing Football-Data events from SportMonks',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      const kickoff = '2026-12-13T20:00:00Z';
+      final sportMonksFixture = {
+        'id': 701,
+        'starting_at': '2026-12-13 20:00:00',
+        'state': {'developer_name': 'FT'},
+        'participants': [
+          {
+            'name': 'Club A',
+            'meta': {'location': 'home'},
+          },
+          {
+            'name': 'Club B',
+            'meta': {'location': 'away'},
+          },
+        ],
+        'league': {
+          'name': 'Test League',
+          'country': {'name': 'England'},
+        },
+        'scores': [],
+      };
+      final transport = _TestTransport((uri) {
+        if (uri.host == 'api.football-data.org') {
+          return ApiResponse(
+            200,
+            jsonEncode({
+              'match': {
+                'id': 43,
+                'utcDate': kickoff,
+                'status': 'FINISHED',
+                'competition': {'name': 'Test League', 'code': 'PL'},
+                'homeTeam': {'name': 'Club A'},
+                'awayTeam': {'name': 'Club B'},
+              },
+            }),
+          );
+        }
+        if (uri.host == 'api.sportmonks.com') {
+          if (uri.path.contains('/between/')) {
+            return ApiResponse(
+              200,
+              jsonEncode({
+                'data': [sportMonksFixture],
+              }),
+            );
+          }
+          if (uri.path.endsWith('/fixtures/701')) {
+            return ApiResponse(
+              200,
+              jsonEncode({
+                'data': {
+                  ...sportMonksFixture,
+                  'events': [
+                    {
+                      'type_id': 14,
+                      'minute': 52,
+                      'player_name': 'SportMonks Scorer',
+                      'participant': {'name': 'Club A'},
+                    },
+                  ],
+                },
+              }),
+            );
+          }
+        }
+        fail('Unexpected detail request: $uri');
+      });
+
+      final details = await FootballApi(
+        token: 'football-data-test',
+        sportMonksToken: 'sportmonks-test',
+        transport: transport,
+      ).matchDetails(43);
+
+      expect(details.id, 43);
+      expect(details.source, 'football-data');
+      expect(details.events.single.player, 'SportMonks Scorer');
+      final detailRequest = transport.requestUris.singleWhere(
+        (uri) => uri.path.endsWith('/fixtures/701'),
+      );
+      expect(detailRequest.queryParameters['include'], contains('events'));
+      expect(
+        transport.requestHeaders[transport.requestUris.indexOf(
+          detailRequest,
+        )]['Authorization'],
+        'sportmonks-test',
+      );
     },
   );
 
@@ -256,6 +757,33 @@ void main() {
     },
   );
 
+  test('refreshing a match bypasses its cached API response', () async {
+    SharedPreferences.setMockInitialValues({});
+    var version = 0;
+    final transport = _TestTransport((_) {
+      version++;
+      return ApiResponse(
+        200,
+        jsonEncode({
+          'id': 77,
+          'utcDate': '2026-12-03T12:00:00Z',
+          'status': 'IN_PLAY',
+          'homeTeam': {'name': 'Home FC'},
+          'awayTeam': {'name': 'Away FC'},
+          'score': {
+            'fullTime': {'home': version, 'away': 0},
+          },
+        }),
+      );
+    });
+    final api = FootballApi(token: 'test-token', transport: transport);
+
+    expect((await api.match(77)).homeScore, 1);
+    expect((await api.match(77)).homeScore, 1);
+    expect((await api.refreshMatch(77)).homeScore, 2);
+    expect(transport.requests, 2);
+  });
+
   test(
     'combined all-competition failure is represented for every group',
     () async {
@@ -273,10 +801,15 @@ void main() {
             date: DateTime(2026, 12, 3),
           );
 
-      expect(groups, hasLength(12));
+      expect(groups, hasLength(13));
       expect(
         groups.where((group) => group.error != null).map((group) => group.code),
-        competitions.map((item) => item.code),
+        [
+          ...competitions
+              .where((item) => !item.providerOnly)
+              .map((item) => item.code),
+          'ID1',
+        ],
       );
       expect(transport.requests, 1);
     },
@@ -292,7 +825,7 @@ void main() {
     expect(tester.getSize(find.byType(TeamLogo)), const Size(38, 38));
   });
 
-  testWidgets('Home selector renders Semua before all 12 competitions', (
+  testWidgets('Home selector renders Semua before all competitions', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -335,16 +868,16 @@ void main() {
             onDate: (_) {},
             selectedCompetition: 0,
             onCompetition: (_) {},
-            filter: 0,
+            filter: MatchStatusFilter.all.index,
             onFilter: (_) {},
           ),
         ),
       ),
     );
-    expect(find.text('Semua'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
-    expect(find.text('Live'), findsOneWidget);
-    expect(find.text('Finished'), findsOneWidget);
+    expect(find.text('Semua'), findsNWidgets(2));
+    expect(find.text('Akan datang'), findsOneWidget);
+    expect(find.text('Langsung'), findsOneWidget);
+    expect(find.text('Selesai'), findsOneWidget);
     expect(find.text('FIFA World Cup'), findsOneWidget);
     final competitionFilter = find.byKey(
       const ValueKey('match-center-competition-filter'),
@@ -446,7 +979,7 @@ void main() {
     }
 
     await submit('Arsenal');
-    expect(find.text('Arsenal FC'), findsOneWidget);
+    expect(find.text('Arsenal FC'), findsAtLeastNWidgets(1));
 
     await tester.pumpWidget(
       MaterialApp(
@@ -485,6 +1018,226 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'club search reveals partial API results while requests are serial',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final transport = _TestTransport((uri) {
+        if (uri.pathSegments.last != 'teams') {
+          return const ApiResponse(404, '{}');
+        }
+        final code = uri.pathSegments[2];
+        if (code == 'CL') return const ApiResponse(403, '{}');
+        return code == 'PL'
+            ? const ApiResponse(
+                200,
+                '{"teams":[{"id":57,"name":"Arsenal FC","crest":"https://crests.football-data.org/57.png"}]}',
+              )
+            : const ApiResponse(200, '{"teams":[]}');
+      });
+      final api = FootballApi(
+        token: 'test-token',
+        transport: transport,
+        requestLimitPerMinute: 100,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SearchPage(
+            api: api,
+            onOpenCompetition: (_) {},
+            onOpenMatch: (_) {},
+            onOpenTeam: (_) {},
+          ),
+        ),
+      );
+
+      await tester.enterText(find.byType(TextField), 'Arsenal');
+      await tester.tap(find.byTooltip('Cari'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Arsenal FC'), findsOneWidget);
+      expect(find.textContaining('Hasil sebagian'), findsOneWidget);
+      expect(find.textContaining('Data API'), findsOneWidget);
+      expect(transport.requests, 12);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('club search labels stale fallback with its cache timestamp', (
+    tester,
+  ) async {
+    final savedAt = DateTime.now().subtract(const Duration(days: 2));
+    SharedPreferences.setMockInitialValues({
+      'touchline.cache.v1.competitions/WC/teams': jsonEncode({
+        'savedAt': savedAt.toIso8601String(),
+        'data': {
+          'teams': [
+            {
+              'id': 10,
+              'name': 'Cached United',
+              'crest': 'https://crests.football-data.org/10.png',
+            },
+          ],
+        },
+      }),
+    });
+    final transport = _TestTransport((_) => const ApiResponse(403, '{}'));
+    final api = FootballApi(
+      token: 'test-token',
+      transport: transport,
+      requestLimitPerMinute: 100,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SearchPage(
+          api: api,
+          onOpenCompetition: (_) {},
+          onOpenMatch: (_) {},
+          onOpenTeam: (_) {},
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'Cached');
+    await tester.tap(find.byTooltip('Cari'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cached United'), findsOneWidget);
+    expect(find.textContaining('Cache Lokal'), findsOneWidget);
+    expect(find.textContaining('Data API'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('favorites load all competitions with one combined request', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.now().toUtc().toIso8601String();
+    final transport = _TestTransport((uri) {
+      expect(uri.path, '/v4/matches');
+      expect(
+        uri.queryParameters['competitions'],
+        competitions
+            .where((item) => !item.providerOnly)
+            .map((item) => item.code)
+            .join(','),
+      );
+      return ApiResponse(
+        200,
+        '{"matches":[{"id":5,"utcDate":"$now","status":"SCHEDULED","competition":{"code":"PL","name":"Premier League"},"homeTeam":{"name":"Arsenal FC"},"awayTeam":{"name":"Chelsea FC"}}]}',
+      );
+    });
+    final store = FavoriteStore(LocalStore());
+    await store.load();
+    await store.toggleTeam(
+      const Team(
+        id: 57,
+        name: 'Arsenal FC',
+        crest: 'https://crest.test/57.png',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FavoritesPage(
+            api: FootballApi(
+              token: 'test-token',
+              transport: transport,
+              requestLimitPerMinute: 100,
+            ),
+            store: store,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Arsenal FC'), findsAtLeastNWidgets(1));
+    expect(find.text('Chelsea FC'), findsOneWidget);
+    expect(transport.requests, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('featured live and finished matches slide every three seconds', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now().toUtc().toIso8601String();
+    final transport = _TestTransport(
+      (_) => ApiResponse(
+        200,
+        jsonEncode({
+          'matches': [
+            {
+              'id': 501,
+              'utcDate': now,
+              'status': 'FINISHED',
+              'competition': {'code': 'PL', 'name': 'Premier League'},
+              'homeTeam': {'name': 'First FC'},
+              'awayTeam': {'name': 'Visitors FC'},
+              'score': {
+                'fullTime': {'home': 1, 'away': 0},
+              },
+            },
+            {
+              'id': 502,
+              'utcDate': now,
+              'status': 'IN_PLAY',
+              'competition': {'code': 'PL', 'name': 'Premier League'},
+              'homeTeam': {'name': 'Second FC'},
+              'awayTeam': {'name': 'Rovers FC'},
+              'score': {
+                'fullTime': {'home': 2, 'away': 2},
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomePage(
+            api: FootballApi(
+              token: 'test-token',
+              transport: transport,
+              requestLimitPerMinute: 100,
+            ),
+            favorites: FavoriteStore(LocalStore()),
+            competition: competitions.first,
+            selectedOption: 0,
+            onCompetition: (_) {},
+            onOpen: (_) {},
+            date: DateTime.now(),
+            onDate: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pageView = tester.widget<PageView>(find.byType(PageView));
+    expect(
+      (pageView.childrenDelegate as SliverChildBuilderDelegate).childCount,
+      2,
+    );
+    expect(pageView.controller!.page, 0);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(pageView.controller!.page, 1);
+    expect(
+      transport.requestUris.where((uri) => uri.path == '/v4/matches'),
+      hasLength(1),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('TeamLogo falls back when its image cannot decode', (
     tester,
   ) async {
@@ -511,11 +1264,13 @@ class _TestTransport implements ApiTransport {
   final ApiResponse Function(Uri uri) responseFor;
   int requests = 0;
   final List<Uri> requestUris = [];
+  final List<Map<String, String>> requestHeaders = [];
 
   @override
-  Future<ApiResponse> get(Uri uri, String token) async {
+  Future<ApiResponse> get(Uri uri, Map<String, String> headers) async {
     requests++;
     requestUris.add(uri);
+    requestHeaders.add(headers);
     return responseFor(uri);
   }
 }

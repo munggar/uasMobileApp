@@ -1,5 +1,10 @@
 # UAS ARIZAL — Competition Coverage Report
 
+> **Correction (14 Desember 2026):** Live verification for this correction run was
+> **NOT VERIFIED** because no API credential was configured after the local
+> credential was sanitized. The historical matrix below is not evidence of a
+> credential-valid verification in the current environment.
+
 ## Validation method
 
 Validated the authenticated Football-Data.org API v4 on **2026-12-14 (Asia/Jakarta)**. The API token was read from the ignored local configuration file, used only in the `X-Auth-Token` request header, and was not printed or committed. Requests were serialized with pauses to stay within the provider's rate limit. The `/competitions` list and each `GET /competitions/{code}` metadata resource returned HTTP 200 for all 12 entries. Matches, teams, standings, and scorers were queried once for each competition.

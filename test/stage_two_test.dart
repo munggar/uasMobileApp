@@ -142,7 +142,7 @@ void main() {
       transport: _FakeTransport(
         const ApiResponse(
           200,
-          '{"id":77,"utcDate":"2026-12-02T12:00:00Z","status":"FINISHED","homeTeam":{"name":"Home FC"},"awayTeam":{"name":"Away FC"},"score":{"fullTime":{"home":2,"away":1}},"goals":[]}',
+          '{"id":77,"utcDate":"2026-12-02T12:00:00Z","status":"FINISHED","homeTeam":{"name":"Home FC"},"awayTeam":{"name":"Away FC"},"score":{"fullTime":{"home":2,"away":1}},"goals":[{"minute":90,"injuryTime":3,"team":{"name":"Home FC"},"scorer":{"name":"Scorer FC"},"assist":{"name":"Assist FC"}}],"bookings":[{"minute":62,"team":{"name":"Away FC"},"player":{"name":"Carded FC"},"card":"YELLOW"}]}',
         ),
       ),
     );
@@ -170,9 +170,15 @@ void main() {
     );
     await tester.tap(find.byType(MatchRow));
     await tester.pumpAndSettle();
-    expect(find.text('MATCH DETAIL'), findsOneWidget);
+    expect(find.text('DETAIL PERTANDINGAN'), findsOneWidget);
     expect(find.text('Home FC'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
+    await tester.ensureVisible(find.text('Scorer FC'));
+    await tester.pumpAndSettle();
+    expect(find.text('Asis: Assist FC · Home FC'), findsOneWidget);
+    expect(find.text('Kartu kuning · Carded FC'), findsOneWidget);
+    expect(find.text('90+3′'), findsOneWidget);
+    expect(find.text('62′'), findsOneWidget);
   });
 
   testWidgets('press feedback retains a semantic tap target and action', (
@@ -398,10 +404,10 @@ class _FakeTransport implements ApiTransport {
   Uri? lastUri;
   String? lastToken;
   @override
-  Future<ApiResponse> get(Uri uri, String token) async {
+  Future<ApiResponse> get(Uri uri, Map<String, String> headers) async {
     requests++;
     lastUri = uri;
-    lastToken = token;
+    lastToken = headers['X-Auth-Token'];
     if (failure != null) throw failure!;
     return response;
   }

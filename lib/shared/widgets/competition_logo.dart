@@ -36,7 +36,7 @@ class CompetitionLogo extends StatelessWidget {
   Widget _fallback(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
-      label: '${competition.name} emblem unavailable',
+      label: 'Lambang ${competition.name} tidak tersedia',
       child: SizedBox.square(
         dimension: size,
         child: DecoratedBox(

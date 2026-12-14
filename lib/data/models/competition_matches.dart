@@ -8,7 +8,7 @@ class CompetitionMatches {
   final ApiFailure? error;
 }
 
-enum MatchStatusFilter { upcoming, live, finished }
+enum MatchStatusFilter { upcoming, live, finished, all }
 
 class VisibleMatchGroup {
   const VisibleMatchGroup({
@@ -60,6 +60,7 @@ List<VisibleMatchGroup> filterAndGroupMatches(
           match.status == 'SCHEDULED' || match.status == 'TIMED',
         MatchStatusFilter.live => match.live,
         MatchStatusFilter.finished => match.finished,
+        MatchStatusFilter.all => true,
       };
       return sameDay && sameStatus && seen.add(match.id);
     }).toList()..sort((a, b) => a.utcDate.compareTo(b.utcDate));

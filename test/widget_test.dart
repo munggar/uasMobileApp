@@ -17,6 +17,7 @@ void main() {
       'EC',
       'SA',
       'PL',
+      'ID1',
     ]);
     expect(competitions.map((e) => e.id), [
       2000,
@@ -31,12 +32,17 @@ void main() {
       2018,
       2019,
       2021,
+      0,
     ]);
     expect(
-      competitions.every((e) => e.emblemUrl.startsWith('https://')),
+      competitions
+          .where((e) => !e.providerOnly)
+          .every((e) => e.emblemUrl.startsWith('https://')),
       isTrue,
     );
     expect(competitionForCode('EC').standingsSupported, isFalse);
+    expect(competitionForCode('ID1').providerOnly, isTrue);
+    expect(competitionForCode('ID1').standingsSupported, isFalse);
   });
 
   test('competition metadata keeps API and display names distinct', () {

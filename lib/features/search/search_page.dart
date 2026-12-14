@@ -15,12 +15,14 @@ class _SearchResult {
     required this.subtitle,
     required this.code,
     required this.value,
+    this.snapshot,
   });
 
   final String title;
   final String subtitle;
   final String code;
   final Object value;
+  final CacheSnapshot? snapshot;
 }
 
 class SearchPage extends StatefulWidget {
@@ -88,7 +90,7 @@ class _SearchPageState extends State<SearchPage> {
       _results = const [];
     });
     try {
-      final results = await _loadResults(query);
+      final results = await _loadResults(query, generation: generation);
       if (mounted && generation == _generation) {
         setState(() {
           _results = results.items;
@@ -107,8 +109,9 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<({List<_SearchResult> items, String? warning})> _loadResults(
-    String query,
-  ) async {
+    String query, {
+    required int generation,
+  }) async {
     switch (_scope) {
       case _SearchScope.competitions:
         final entries = await widget.api.competitions();
@@ -128,45 +131,63 @@ class _SearchPageState extends State<SearchPage> {
                     .join(' · '),
                 code: entry.code,
                 value: entry,
+                snapshot: widget.api.snapshotFor('competitions'),
               ),
             )
             .toList();
         return (items: items, warning: null);
       case _SearchScope.clubs:
-        final groups = await Future.wait(
-          competitions.map((competition) async {
-            try {
-              return (
-                competition: competition,
-                teams: await widget.api.teams(competition.code),
-                error: null as Object?,
-              );
-            } on Object catch (error) {
-              return (competition: competition, teams: <Team>[], error: error);
-            }
-          }),
-        );
-        final errors = groups.where((group) => group.error != null).toList();
-        final items = groups
-            .expand(
-              (group) => group.teams
-                  .where((team) => team.name.toLowerCase().contains(query))
-                  .map(
-                    (team) => _SearchResult(
-                      title: team.name,
-                      subtitle: group.competition.name,
-                      code: group.competition.code,
-                      value: team,
-                    ),
-                  ),
-            )
-            .toList();
-        if (items.isEmpty && errors.isNotEmpty) throw errors.first.error!;
+        final items = <_SearchResult>[];
+        final errors = <Object>[];
+        for (var start = 0; start < competitions.length; start += 3) {
+          if (!mounted || generation != _generation) break;
+          final batch = competitions.skip(start).take(3).toList();
+          final batchResults = await Future.wait(
+            batch.map((competition) async {
+              try {
+                final teams = await widget.api.teams(competition.code);
+                final snapshot = widget.api.snapshotFor(
+                  widget.api.teamsKey(competition.code),
+                );
+                return (
+                  items: teams
+                      .where((team) => team.name.toLowerCase().contains(query))
+                      .map(
+                        (team) => _SearchResult(
+                          title: team.name,
+                          subtitle: competition.name,
+                          code: competition.code,
+                          value: team,
+                          snapshot: snapshot,
+                        ),
+                      )
+                      .toList(),
+                  error: null as Object?,
+                );
+              } on Object catch (error) {
+                return (items: const <_SearchResult>[], error: error);
+              }
+            }),
+          );
+          for (final result in batchResults) {
+            items.addAll(result.items);
+            if (result.error != null) errors.add(result.error!);
+          }
+          if (mounted && generation == _generation) {
+            setState(() {
+              _results = List.unmodifiable(items);
+              _partialWarning = errors.isEmpty
+                  ? null
+                  : 'Hasil sebagian · ${errors.length} kompetisi gagal dimuat.';
+            });
+          }
+        }
+        if (items.isEmpty && errors.isNotEmpty) throw errors.first;
         return (
-          items: items,
+          items: List<_SearchResult>.unmodifiable(items),
           warning: errors.isEmpty
               ? null
-              : 'Sebagian liga tidak dapat dimuat: ${_searchMessage(errors.first.error!)}',
+              : 'Hasil sebagian · ${errors.length} kompetisi gagal dimuat: ${_searchMessage(errors.first)}',
         );
       case _SearchScope.matches:
         final groups = await widget.api.matchesForCompetitions(
@@ -191,6 +212,9 @@ class _SearchPageState extends State<SearchPage> {
                           '${competitionDisplayName(group.code, match.competition)} · ${match.statusLabel} · ${_formatLocal(match.utcDate)}',
                       code: group.code,
                       value: match,
+                      snapshot: widget.api.snapshotFor(
+                        widget.api.matchesKey(group.code, date: _matchDate),
+                      ),
                     ),
                   ),
             )
@@ -202,7 +226,7 @@ class _SearchPageState extends State<SearchPage> {
           items: items,
           warning: errors.isEmpty
               ? null
-              : 'Sebagian liga tidak dapat dimuat: ${_searchMessage(errors.first.error!)}',
+              : 'Hasil sebagian · ${errors.length} kompetisi gagal dimuat: ${_searchMessage(errors.first.error!)}',
         );
     }
   }
@@ -228,7 +252,7 @@ class _SearchPageState extends State<SearchPage> {
     final tokens = TouchlineTheme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('SEARCH'),
+        title: const Text('PENCARIAN'),
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       ),
       body: Center(
@@ -314,7 +338,7 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
               Expanded(
-                child: _loading
+                child: _loading && _results.isEmpty
                     ? const FootballSkeleton(
                         type: FootballSkeletonType.search,
                         lines: 4,
@@ -338,11 +362,20 @@ class _SearchPageState extends State<SearchPage> {
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                        itemCount: _results.length,
+                        itemCount: _results.length + (_loading ? 1 : 0),
                         separatorBuilder: (_, _) =>
                             Divider(color: tokens.border),
-                        itemBuilder: (context, index) =>
-                            _buildResult(context, _results[index], tokens),
+                        itemBuilder: (context, index) => _loading && index == 0
+                            ? const FootballSkeleton(
+                                type: FootballSkeletonType.search,
+                                lines: 1,
+                                padding: EdgeInsets.zero,
+                              )
+                            : _buildResult(
+                                context,
+                                _results[index - (_loading ? 1 : 0)],
+                                tokens,
+                              ),
                       ),
               ),
             ],
@@ -367,12 +400,24 @@ class _SearchPageState extends State<SearchPage> {
     TouchlineTheme tokens,
   ) {
     final value = result.value;
+    final snapshot = result.snapshot;
+    final updateTime = snapshot?.updatedAt.toLocal();
+    final freshness = snapshot == null
+        ? null
+        : '${snapshot.stale
+              ? 'Cache Lokal · Data lama'
+              : snapshot.cached
+              ? 'Cache Lokal'
+              : 'Data API'} · ${updateTime!.hour.toString().padLeft(2, '0')}:${updateTime.minute.toString().padLeft(2, '0')}';
+    final subtitle = freshness == null
+        ? result.subtitle
+        : '${result.subtitle} · $freshness';
     if (value is Team) {
       return ListTile(
         contentPadding: EdgeInsets.zero,
         leading: TeamLogo(teamName: value.name, crestUrl: value.crest),
         title: Text(result.title),
-        subtitle: Text(result.subtitle),
+        subtitle: Text(subtitle),
         onTap: () => widget.onOpenTeam(value),
       );
     }
@@ -381,7 +426,7 @@ class _SearchPageState extends State<SearchPage> {
         contentPadding: EdgeInsets.zero,
         leading: Icon(Icons.sports_soccer_outlined, color: tokens.pitch),
         title: Text(result.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(result.subtitle),
+        subtitle: Text(subtitle),
         trailing: value.homeScore == null
             ? null
             : Text('${value.homeScore} : ${value.awayScore}'),
@@ -397,7 +442,7 @@ class _SearchPageState extends State<SearchPage> {
         child: Icon(Icons.emoji_events_outlined, color: tokens.lime),
       ),
       title: Text(result.title),
-      subtitle: Text(result.subtitle),
+      subtitle: Text(subtitle),
       trailing: supported
           ? const Icon(Icons.arrow_forward_ios, size: 16)
           : null,

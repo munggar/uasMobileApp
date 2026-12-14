@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'core/config/competitions.dart';
@@ -9,6 +11,8 @@ import 'data/services/football_api.dart';
 import 'data/services/local_store.dart';
 import 'features/favorites/favorite_store.dart';
 import 'features/search/search_page.dart';
+import 'features/account/account_controller.dart';
+import 'features/account/account_page.dart';
 import 'shared/widgets/motion.dart';
 import 'shared/widgets/loading_skeleton.dart';
 import 'shared/widgets/competition_logo.dart';
@@ -27,6 +31,20 @@ class TouchlineApp extends StatefulWidget {
 
 class _TouchlineAppState extends State<TouchlineApp> {
   ThemeMode mode = ThemeMode.system;
+  final account = AccountController();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(account.initialize());
+  }
+
+  @override
+  void dispose() {
+    account.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'TOUCHLINE',
@@ -36,8 +54,13 @@ class _TouchlineAppState extends State<TouchlineApp> {
     themeMode: mode,
     theme: _theme(TouchlineTheme.light, Brightness.light),
     darkTheme: _theme(TouchlineTheme.dark, Brightness.dark),
-    home: Shell(mode: mode, onTheme: (value) => setState(() => mode = value)),
+    home: Shell(
+      mode: mode,
+      account: account,
+      onTheme: (value) => setState(() => mode = value),
+    ),
   );
+
   ThemeData _theme(TouchlineTheme tokens, Brightness brightness) => ThemeData(
     useMaterial3: true,
     brightness: brightness,
@@ -100,16 +123,22 @@ class _TouchlineAppState extends State<TouchlineApp> {
 }
 
 class Shell extends StatefulWidget {
-  const Shell({super.key, required this.onTheme, required this.mode});
+  const Shell({
+    super.key,
+    required this.onTheme,
+    required this.mode,
+    required this.account,
+  });
   final ValueChanged<ThemeMode> onTheme;
   final ThemeMode mode;
+  final AccountController account;
   @override
   State<Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<Shell> {
   int tab = 0, selected = 0;
-  int matchCompetition = 0, matchFilter = 0;
+  int matchCompetition = 0, matchFilter = 3;
   late final api = FootballApi();
   late final favorites = FavoriteStore(LocalStore())..load();
   DateTime date = DateTime.now();
@@ -171,6 +200,12 @@ class _ShellState extends State<Shell> {
         onTheme: widget.onTheme,
         mode: widget.mode,
         onClearCache: api.invalidateCache,
+        account: widget.account,
+        onAccount: () => Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => AccountPage(account: widget.account),
+          ),
+        ),
       ),
     ];
     return LayoutBuilder(
@@ -315,6 +350,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  Timer? _dataRefreshTimer;
   FootballApi get api => widget.api;
   FavoriteStore get favorites => widget.favorites;
   Competition get competition => widget.competition;
@@ -331,6 +367,40 @@ class _HomePageState extends State<HomePage> {
 
   Future<List<CompetitionMatches>> _loadMatches() =>
       api.matchesForCompetitions(_codes, date: date);
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleDataRefresh();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.date != widget.date || oldWidget.api != widget.api) {
+      _scheduleDataRefresh();
+    }
+  }
+
+  void _scheduleDataRefresh() {
+    _dataRefreshTimer?.cancel();
+    final now = DateTime.now();
+    if (!api.hasApiKey ||
+        date.year != now.year ||
+        date.month != now.month ||
+        date.day != now.day) {
+      return;
+    }
+    _dataRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _dataRefreshTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(
@@ -424,14 +494,14 @@ class _HomePageState extends State<HomePage> {
                       ),
                     );
                   }
-                  final match = s.data
-                      ?.expand((group) => group.matches)
-                      .firstOrNull;
+                  final featuredMatches = s.data == null
+                      ? const <Match>[]
+                      : _matchesForFeatured(s.data!);
                   final allFailed =
                       s.data != null &&
                       s.data!.isNotEmpty &&
                       s.data!.every((group) => group.error != null);
-                  return match == null
+                  return featuredMatches.isEmpty
                       ? s.connectionState == ConnectionState.waiting
                             ? const FootballSkeleton(
                                 type: FootballSkeletonType.featured,
@@ -446,9 +516,10 @@ class _HomePageState extends State<HomePage> {
                                       )
                                     : s,
                               )
-                      : Featured(
-                          match: match,
-                          onTap: () => _openMatch(context, api, match.id),
+                      : _FeaturedCarousel(
+                          matches: featuredMatches,
+                          onOpenMatch: (match) =>
+                              _openMatchFixture(context, api, match),
                         );
                 },
               ),
@@ -561,7 +632,7 @@ class _HomePageState extends State<HomePage> {
                                 (match) => MatchRow(
                                   match: match,
                                   onTap: () =>
-                                      _openMatch(context, api, match.id),
+                                      _openMatchFixture(context, api, match),
                                 ),
                               ),
                         ],
@@ -620,7 +691,7 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 20),
               _section(
-                'PERSONAL EDITION',
+                'RUANG PERSONAL',
                 'Klub & liga favorit',
                 action: 'Lihat semua',
                 onTap: () => onOpen(3),
@@ -631,18 +702,13 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Sumber: Football-Data.org · Pembaruan dapat tertunda sesuai paket API.',
+                      'Data provided by football-data.org · Pembaruan dapat tertunda sesuai paket API.',
                       style: TextStyle(
                         fontSize: 11,
                         color: TouchlineTheme.of(context).contentSecondary,
                       ),
                     ),
                   ),
-                  if (api.lastResponseCached)
-                    const Chip(
-                      avatar: Icon(Icons.offline_bolt, size: 14),
-                      label: Text('Cache', style: TextStyle(fontSize: 10)),
-                    ),
                 ],
               ),
             ]),
@@ -712,7 +778,11 @@ Widget _lastUpdated(BuildContext context, FootballApi api, String key) {
   final time =
       '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   final tokens = TouchlineTheme.of(context);
-  final label = snapshot.cached ? 'Cache lokal' : 'Data diperbarui';
+  final label = snapshot.stale
+      ? 'Cache Lokal · Data lama'
+      : snapshot.cached
+      ? 'Cache Lokal'
+      : 'Data diperbarui';
   return Semantics(
     label: '$label pukul $time',
     child: Padding(
@@ -748,7 +818,7 @@ Widget _featuredEmpty(BuildContext context, AsyncSnapshot snapshot) {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'LIVE FROM THE PITCH',
+          'LANGSUNG DARI LAPANGAN',
           style: TextStyle(
             color: tokens.lime,
             fontSize: 10,
@@ -828,15 +898,155 @@ Widget _partialFailure(ApiFailure error, VoidCallback retry) => Builder(
         Expanded(
           child: Text(error.message, style: const TextStyle(fontSize: 12)),
         ),
-        IconButton(
-          tooltip: 'Coba lagi',
-          onPressed: retry,
-          icon: const Icon(Icons.refresh, size: 18),
-        ),
+        if (error.kind != ApiFailureKind.configuration)
+          IconButton(
+            tooltip: 'Coba lagi',
+            onPressed: retry,
+            icon: const Icon(Icons.refresh, size: 18),
+          ),
       ],
     ),
   ),
 );
+
+List<Match> _matchesForFeatured(List<CompetitionMatches> groups) {
+  final matches = groups.expand((group) => group.matches).toList()
+    ..sort((a, b) => a.utcDate.compareTo(b.utcDate));
+  final seen = <int>{};
+  final unique = matches.where((match) => seen.add(match.id)).toList();
+  final finishedOrLive = unique
+      .where((match) => match.finished || match.live)
+      .toList();
+  return finishedOrLive.isNotEmpty ? finishedOrLive : unique.take(1).toList();
+}
+
+class _FeaturedCarousel extends StatefulWidget {
+  const _FeaturedCarousel({required this.matches, required this.onOpenMatch});
+
+  final List<Match> matches;
+  final ValueChanged<Match> onOpenMatch;
+
+  @override
+  State<_FeaturedCarousel> createState() => _FeaturedCarouselState();
+}
+
+class _FeaturedCarouselState extends State<_FeaturedCarousel>
+    with WidgetsBindingObserver {
+  final PageController _controller = PageController();
+  Timer? _timer;
+  int _currentPage = 0;
+  bool _appResumed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scheduleAutoplay();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FeaturedCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.matches.length != oldWidget.matches.length &&
+        _currentPage >= widget.matches.length) {
+      _currentPage = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controller.hasClients) _controller.jumpToPage(0);
+      });
+    }
+    _scheduleAutoplay();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    _scheduleAutoplay();
+  }
+
+  void _scheduleAutoplay() {
+    _timer?.cancel();
+    if (!_appResumed ||
+        widget.matches.length < 2 ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return;
+    }
+    _timer = Timer(const Duration(seconds: 3), () {
+      if (!_controller.hasClients || !mounted) return;
+      final nextPage = (_currentPage + 1) % widget.matches.length;
+      _controller.animateToPage(
+        nextPage,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  void _onPageChanged(int index) {
+    setState(() => _currentPage = index);
+    _scheduleAutoplay();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      SizedBox(
+        height: 220,
+        child: PageView.builder(
+          controller: _controller,
+          itemCount: widget.matches.length,
+          onPageChanged: _onPageChanged,
+          itemBuilder: (context, index) {
+            final match = widget.matches[index];
+            return Featured(
+              key: ValueKey('featured-match-${match.id}'),
+              match: match,
+              onTap: () => widget.onOpenMatch(match),
+            );
+          },
+        ),
+      ),
+      if (widget.matches.length > 1)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(widget.matches.length, (index) {
+              final selected = index == _currentPage;
+              return Semantics(
+                label:
+                    'Pertandingan ${index + 1} dari ${widget.matches.length}',
+                selected: selected,
+                child: Container(
+                  width: selected ? 18 : 6,
+                  height: 6,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? TouchlineTheme.of(context).lime
+                        : TouchlineTheme.of(context).border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+    ],
+  );
+}
 
 class Featured extends StatelessWidget {
   const Featured({super.key, required this.match, this.onTap});
@@ -1133,6 +1343,17 @@ Future<void> _openMatch(BuildContext context, FootballApi api, int id) =>
         builder: (_) => MatchDetailPage(api: api, matchId: id),
       ),
     );
+
+Future<void> _openMatchFixture(
+  BuildContext context,
+  FootballApi api,
+  Match match,
+) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) =>
+        MatchDetailPage(api: api, matchId: match.id, fixture: match),
+  ),
+);
 
 class _StandingLine extends StatelessWidget {
   const _StandingLine({required this.item});
@@ -1454,8 +1675,77 @@ class MatchPage extends StatefulWidget {
   State<MatchPage> createState() => _MatchPageState();
 }
 
-class _MatchPageState extends State<MatchPage> {
+class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
   DateTimeRange? _range;
+  Timer? _refreshTimer;
+  bool _appResumed = true;
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleAutoRefresh();
+  }
+
+  @override
+  void didUpdateWidget(covariant MatchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api ||
+        oldWidget.date != widget.date ||
+        oldWidget.filter != widget.filter) {
+      _scheduleAutoRefresh();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    _scheduleAutoRefresh();
+  }
+
+  void _scheduleAutoRefresh() {
+    _refreshTimer?.cancel();
+    final now = DateTime.now();
+    final isToday =
+        widget.date.year == now.year &&
+        widget.date.month == now.month &&
+        widget.date.day == now.day;
+    if (!_appResumed ||
+        !widget.api.hasApiKey ||
+        !isToday ||
+        _range != null ||
+        widget.filter == MatchStatusFilter.finished.index) {
+      return;
+    }
+    _refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _refreshMatches();
+    });
+  }
+
+  Future<void> _refreshMatches() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      await widget.api.refreshMatchesForCompetitions(
+        _codes,
+        date: widget.date,
+        dateFrom: _range?.start,
+        dateTo: _range?.end,
+      );
+    } finally {
+      _refreshing = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
   List<String> get _codes => widget.selectedCompetition == 0
       ? competitions.map((item) => item.code).toList()
       : [competitions[widget.selectedCompetition - 1].code];
@@ -1475,7 +1765,10 @@ class _MatchPageState extends State<MatchPage> {
       lastDate: DateTime(now.year + 2, 12, 31),
       initialDateRange: _range,
     );
-    if (selected != null && mounted) setState(() => _range = selected);
+    if (selected != null && mounted) {
+      setState(() => _range = selected);
+      _scheduleAutoRefresh();
+    }
   }
 
   @override
@@ -1486,8 +1779,18 @@ class _MatchPageState extends State<MatchPage> {
           const Expanded(
             child: _PageTitle(
               kicker: 'FIXTURES / RESULTS',
-              title: 'Match center',
+              title: 'Pusat pertandingan',
             ),
+          ),
+          IconButton(
+            tooltip: 'Muat ulang pertandingan',
+            onPressed: _refreshing ? null : _refreshMatches,
+            icon: _refreshing
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
           ),
           IconButton(
             tooltip: 'Pilih rentang tanggal',
@@ -1500,7 +1803,10 @@ class _MatchPageState extends State<MatchPage> {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: () => setState(() => _range = null),
+            onPressed: () {
+              setState(() => _range = null);
+              _scheduleAutoRefresh();
+            },
             icon: const Icon(Icons.close, size: 16),
             label: Text(
               '${_today(_range!.start)} – ${_today(_range!.end)} · Hapus rentang',
@@ -1583,17 +1889,22 @@ class _MatchPageState extends State<MatchPage> {
           ),
         ),
       ),
-      Padding(
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: SegmentedButton<int>(
           showSelectedIcon: false,
           segments: const [
-            ButtonSegment(value: 0, label: Text('Upcoming')),
-            ButtonSegment(value: 1, label: Text('Live')),
-            ButtonSegment(value: 2, label: Text('Finished')),
+            ButtonSegment(value: 3, label: Text('Semua')),
+            ButtonSegment(value: 0, label: Text('Akan datang')),
+            ButtonSegment(value: 1, label: Text('Langsung')),
+            ButtonSegment(value: 2, label: Text('Selesai')),
           ],
           selected: {widget.filter},
-          onSelectionChanged: (value) => widget.onFilter(value.first),
+          onSelectionChanged: (value) {
+            widget.onFilter(value.first);
+            _scheduleAutoRefresh();
+          },
         ),
       ),
       Expanded(
@@ -1673,7 +1984,7 @@ class _MatchPageState extends State<MatchPage> {
                                 milliseconds: entry.key.clamp(0, 6) * 32,
                               ),
                               onTap: () =>
-                                  _openMatch(c, widget.api, entry.value.id),
+                                  _openMatchFixture(c, widget.api, entry.value),
                             ),
                           ),
                         ],
@@ -1781,6 +2092,17 @@ class _CompetitionPageState extends State<CompetitionPage> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _lastUpdated(
+                context,
+                widget.api,
+                'competitions/${widget.competition.code}',
+              ),
+            ),
+          ),
           if (seasons.isNotEmpty)
             Align(
               alignment: Alignment.centerLeft,
@@ -1869,7 +2191,7 @@ class _CompetitionPageState extends State<CompetitionPage> {
                             'Klasemen',
                             'Jadwal',
                             'Klub',
-                            'Top skor',
+                            'Pencetak gol',
                           ][sectionKeys[i]],
                         ),
                       ),
@@ -1972,8 +2294,11 @@ class _CompetitionPageState extends State<CompetitionPage> {
                                         .map(
                                           (m) => MatchRow(
                                             match: m,
-                                            onTap: () =>
-                                                _openMatch(c, widget.api, m.id),
+                                            onTap: () => _openMatchFixture(
+                                              c,
+                                              widget.api,
+                                              m,
+                                            ),
                                           ),
                                         )
                                         .toList(),
@@ -2229,21 +2554,129 @@ class FavoriteToggle extends StatelessWidget {
   );
 }
 
-class MatchDetailPage extends StatelessWidget {
-  const MatchDetailPage({super.key, required this.api, required this.matchId});
+class MatchDetailPage extends StatefulWidget {
+  const MatchDetailPage({
+    super.key,
+    required this.api,
+    required this.matchId,
+    this.fixture,
+  });
   final FootballApi api;
   final int matchId;
+  final Match? fixture;
+
+  @override
+  State<MatchDetailPage> createState() => _MatchDetailPageState();
+}
+
+class _MatchDetailPageState extends State<MatchDetailPage>
+    with WidgetsBindingObserver {
+  late Future<Match> _matchFuture;
+  Timer? _liveRefreshTimer;
+  bool _appResumed = true;
+  bool _refreshing = false;
+  bool _liveMatch = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _matchFuture = _loadMatch();
+  }
+
+  @override
+  void didUpdateWidget(covariant MatchDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api != widget.api ||
+        oldWidget.matchId != widget.matchId ||
+        oldWidget.fixture?.sourceId != widget.fixture?.sourceId ||
+        oldWidget.fixture?.source != widget.fixture?.source) {
+      _liveRefreshTimer?.cancel();
+      _matchFuture = _loadMatch();
+    }
+  }
+
+  Future<Match> _loadMatch() => widget.fixture == null
+      ? widget.api.matchDetails(widget.matchId)
+      : widget.api.matchFor(widget.fixture!);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    if (!_appResumed) {
+      _liveRefreshTimer?.cancel();
+      _liveRefreshTimer = null;
+    } else if (_liveMatch) {
+      _refreshMatch();
+    }
+  }
+
+  void _updateLiveRefresh(Match? match) {
+    _liveMatch = match?.live == true;
+    if (match?.live == true && _appResumed && _liveRefreshTimer == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_appResumed || _liveRefreshTimer != null) return;
+        _liveRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+          _refreshMatch();
+        });
+      });
+    } else if (match?.live != true) {
+      _liveRefreshTimer?.cancel();
+      _liveRefreshTimer = null;
+    }
+  }
+
+  void _refreshMatch() {
+    if (_refreshing) return;
+    _refreshing = true;
+    final request = widget.fixture == null
+        ? widget.api.matchDetails(widget.matchId, refresh: true)
+        : widget.api.refreshMatchFor(widget.fixture!);
+    setState(() => _matchFuture = request);
+    request.then(
+      (_) {
+        if (mounted) setState(() => _refreshing = false);
+      },
+      onError: (Object _, StackTrace _) {
+        if (mounted) setState(() => _refreshing = false);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _liveRefreshTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('MATCH DETAIL'),
+      title: const Text('DETAIL PERTANDINGAN'),
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      actions: [
+        IconButton(
+          tooltip: 'Muat ulang detail',
+          onPressed: _refreshing || !widget.api.hasApiKey
+              ? null
+              : _refreshMatch,
+          icon: _refreshing
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh),
+        ),
+      ],
     ),
     body: FutureBuilder<Match>(
-      future: api.hasApiKey ? api.match(matchId) : null,
+      future: widget.api.hasApiKey ? _matchFuture : null,
       builder: (context, state) {
-        if (!api.hasApiKey) {
-          return Center(child: _error(context, api.missingApiKeyFailure));
+        if (!widget.api.hasApiKey) {
+          return Center(
+            child: _error(context, widget.api.missingApiKeyFailure),
+          );
         }
         if (state.hasError) return Center(child: _error(context, state.error));
         if (!state.hasData) {
@@ -2255,6 +2688,7 @@ class MatchDetailPage extends StatelessWidget {
           );
         }
         final match = state.data!;
+        _updateLiveRefresh(match);
         final tokens = TouchlineTheme.of(context);
         return ListView(
           padding: const EdgeInsets.all(20),
@@ -2270,7 +2704,7 @@ class MatchDetailPage extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             Hero(
-              tag: 'match-$matchId',
+              tag: 'match-${widget.matchId}',
               child: Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
@@ -2330,10 +2764,10 @@ class MatchDetailPage extends StatelessWidget {
             Text(
               '${match.utcDate.toLocal().toString().substring(0, 16)} · Waktu perangkat',
             ),
-            _lastUpdated(context, api, 'matches/$matchId'),
+            _lastUpdated(context, widget.api, 'matches/${widget.matchId}'),
             if (match.matchday != null)
               ListTile(
-                title: const Text('Matchday'),
+                title: const Text('Pekan laga'),
                 trailing: Text('${match.matchday}'),
               ),
             if (match.stage != null)
@@ -2362,22 +2796,51 @@ class MatchDetailPage extends StatelessWidget {
               'TIMELINE',
               style: TextStyle(letterSpacing: 1.5, fontWeight: FontWeight.bold),
             ),
-            if (match.goals.isEmpty)
-              const _Empty(
-                label: 'Informasi gol belum disediakan oleh API untuk pertandingan ini.',
+            if (match.events.isEmpty)
+              _Empty(
+                label: match.eventsWarning ?? 'Detail gol, kartu, atau pergantian belum disediakan oleh API untuk pertandingan ini.',
               )
             else
-              ...match.goals.map((goal) {
-                final scorer = goal['scorer'] as Map<String, dynamic>?;
-                final minute = goal['minute'];
+              ...match.events.map((event) {
+                final isGoal = event.type == 'goal';
+                final isBooking = event.type == 'booking';
+                final cardColor = switch (event.card) {
+                  'YELLOW' => Colors.amber,
+                  'RED' || 'YELLOW_RED' => Colors.red,
+                  _ => tokens.pitch,
+                };
+                final cardLabel = switch (event.card) {
+                  'YELLOW' => 'Kartu kuning',
+                  'RED' => 'Kartu merah',
+                  'YELLOW_RED' => 'Kartu kuning kedua',
+                  _ => 'Kartu',
+                };
+                final title = switch (event.type) {
+                  'goal' => event.player ?? 'Gol',
+                  'booking' =>
+                    '$cardLabel${event.player == null ? '' : ' · ${event.player}'}',
+                  'substitution' =>
+                    '${event.playerOut ?? 'Pemain keluar'} → ${event.playerIn ?? 'Pemain masuk'}',
+                  _ => 'Peristiwa pertandingan',
+                };
+                final details = <String>[
+                  if (event.assist != null) 'Asis: ${event.assist}',
+                  if (event.team != null) event.team!,
+                ];
                 return ListTile(
-                  leading: Icon(Icons.sports_soccer, color: tokens.pitch),
-                  title: Text(scorer?['name'] as String? ?? 'Gol'),
-                  trailing: Text(minute == null ? '' : "$minute′"),
+                  leading: isBooking
+                      ? Icon(Icons.square, color: cardColor, size: 19)
+                      : Icon(
+                          isGoal ? Icons.sports_soccer : Icons.swap_horiz,
+                          color: tokens.pitch,
+                        ),
+                  title: Text(title),
+                  subtitle: details.isEmpty ? null : Text(details.join(' · ')),
+                  trailing: Text(event.minuteLabel),
                 );
               }),
             Text(
-              'Sumber: Football-Data.org · Pembaruan mengikuti paket API.',
+              'Data provided by football-data.org · Pembaruan mengikuti paket API.',
               style: TextStyle(fontSize: 11, color: tokens.contentSecondary),
             ),
           ],
@@ -2569,20 +3032,13 @@ class FavoritesPage extends StatelessWidget {
               ),
             ),
           if (store.teams.isNotEmpty)
-            FutureBuilder<List<Match>>(
+            FutureBuilder<List<CompetitionMatches>>(
               future: !api.hasApiKey
                   ? null
-                  : Future.wait(competitions.map((c) => api.matches(c.code)))
-                        .then(
-                          (sets) => sets
-                              .expand((e) => e)
-                              .where(
-                                (m) => store.teams.any(
-                                  (t) => m.home == t.name || m.away == t.name,
-                                ),
-                              )
-                              .toList(),
-                        ),
+                  : api.matchesForCompetitions(
+                      competitions.map((competition) => competition.code),
+                      date: DateTime.now(),
+                    ),
               builder: (context, state) => !api.hasApiKey
                   ? _error(context, api.missingApiKeyFailure)
                   : state.connectionState == ConnectionState.waiting
@@ -2599,19 +3055,58 @@ class FavoritesPage extends StatelessWidget {
                       lines: 2,
                       padding: EdgeInsets.zero,
                     )
-                  : state.data!.isEmpty
+                  : state.data!.every((group) => group.error != null)
+                  ? _error(context, state.data!.first.error)
+                  : state.data!
+                        .expand((group) => group.matches)
+                        .where(
+                          (match) => store.teams.any(
+                            (team) =>
+                                match.home == team.name ||
+                                match.away == team.name,
+                          ),
+                        )
+                        .isEmpty
                   ? const _Empty(
                       label: 'Tidak ada jadwal hari ini untuk klub favorit.',
                     )
                   : Column(
-                      children: state.data!
-                          .map(
-                            (m) => MatchRow(
-                              match: m,
-                              onTap: () => _openMatch(context, api, m.id),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (state.data!.any((group) => group.error != null))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'Sebagian jadwal gagal dimuat dari API.',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                                fontSize: 12,
+                              ),
                             ),
-                          )
-                          .toList(),
+                          ),
+                        for (final group in state.data!)
+                          _lastUpdated(
+                            context,
+                            api,
+                            api.matchesKey(group.code, date: DateTime.now()),
+                          ),
+                        ...state.data!
+                            .expand((group) => group.matches)
+                            .where(
+                              (match) => store.teams.any(
+                                (team) =>
+                                    match.home == team.name ||
+                                    match.away == team.name,
+                              ),
+                            )
+                            .map(
+                              (match) => MatchRow(
+                                match: match,
+                                onTap: () =>
+                                    _openMatchFixture(context, api, match),
+                              ),
+                            ),
+                      ],
                     ),
             ),
         ],
@@ -2626,10 +3121,14 @@ class SettingsPage extends StatelessWidget {
     required this.onTheme,
     required this.mode,
     required this.onClearCache,
+    required this.account,
+    required this.onAccount,
   });
   final ValueChanged<ThemeMode> onTheme;
   final ThemeMode mode;
   final Future<void> Function() onClearCache;
+  final AccountController account;
+  final VoidCallback onAccount;
   @override
   Widget build(BuildContext context) {
     final tokens = TouchlineTheme.of(context);
@@ -2637,6 +3136,23 @@ class SettingsPage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
         const _PageTitle(kicker: 'PREFERENSI / PERSONAL', title: 'Pengaturan'),
+        const SizedBox(height: 12),
+        AnimatedBuilder(
+          animation: account,
+          builder: (context, _) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.account_circle_outlined),
+            title: const Text('Akun TOUCHLINE'),
+            subtitle: Text(
+              account.email ??
+                  (account.isConfigured
+                      ? 'Tamu · data favorit lokal'
+                      : 'Tamu · login Firebase belum dikonfigurasi'),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: onAccount,
+          ),
+        ),
         const SizedBox(height: 12),
         Text(
           'TEMA',
@@ -2686,7 +3202,7 @@ class SettingsPage extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: Text('Sumber data'),
           subtitle: Text(
-            'Football-Data.org API v4 · Pembaruan tunduk pada paket API',
+            'Data provided by football-data.org · Pembaruan tunduk pada paket API',
           ),
         ),
         ListTile(
@@ -2717,7 +3233,7 @@ class SettingsPage extends StatelessWidget {
         const ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('TOUCHLINE'),
-          subtitle: Text('Versi 1.0.0 · Football, in context.'),
+          subtitle: Text('Versi 1.0.0 · Sepak bola, lebih bermakna.'),
         ),
       ],
     );

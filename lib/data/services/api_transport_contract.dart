@@ -19,5 +19,5 @@ Map<String, String> apiRequestHeaders(String token) => {
 };
 
 abstract interface class ApiTransport {
-  Future<ApiResponse> get(Uri uri, String token);
+  Future<ApiResponse> get(Uri uri, Map<String, String> headers);
 }

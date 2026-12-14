@@ -10,9 +10,9 @@ class IoApiTransport implements ApiTransport {
   final HttpClient _client;
 
   @override
-  Future<ApiResponse> get(Uri uri, String token) async {
+  Future<ApiResponse> get(Uri uri, Map<String, String> headers) async {
     final request = await _client.getUrl(uri);
-    for (final entry in apiRequestHeaders(token).entries) {
+    for (final entry in headers.entries) {
       request.headers.set(entry.key, entry.value);
     }
     final response = await request.close();
