@@ -79,35 +79,38 @@ class _TouchlineAppState extends State<TouchlineApp> {
           surfaceContainerHighest: tokens.surfaceMuted,
         ),
     extensions: [tokens],
-    fontFamily: 'DM Sans',
+    fontFamily: TouchlineTypography.body,
     textTheme: TextTheme(
       bodySmall: TextStyle(
         color: tokens.contentSecondary,
-        fontFamily: 'DM Sans',
+        fontFamily: TouchlineTypography.body,
       ),
       bodyMedium: TextStyle(
         color: tokens.contentPrimary,
-        fontFamily: 'DM Sans',
+        fontFamily: TouchlineTypography.body,
       ),
-      bodyLarge: TextStyle(color: tokens.contentPrimary, fontFamily: 'DM Sans'),
+      bodyLarge: TextStyle(
+        color: tokens.contentPrimary,
+        fontFamily: TouchlineTypography.body,
+      ),
       headlineLarge: TextStyle(
         color: tokens.contentPrimary,
-        fontFamily: 'Space Grotesk',
+        fontFamily: TouchlineTypography.display,
         fontWeight: FontWeight.w700,
       ),
       headlineMedium: TextStyle(
         color: tokens.contentPrimary,
-        fontFamily: 'Space Grotesk',
+        fontFamily: TouchlineTypography.display,
         fontWeight: FontWeight.w700,
       ),
       titleMedium: TextStyle(
         color: tokens.contentPrimary,
-        fontFamily: 'Space Grotesk',
+        fontFamily: TouchlineTypography.display,
         fontWeight: FontWeight.w700,
       ),
       titleLarge: TextStyle(
         color: tokens.contentPrimary,
-        fontFamily: 'Space Grotesk',
+        fontFamily: TouchlineTypography.display,
         fontWeight: FontWeight.w700,
       ),
     ),
@@ -417,17 +420,18 @@ class _HomePageState extends State<HomePage> {
                   final wordmark = const Text(
                     'TOUCHLINE',
                     style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 2,
+                      fontFamily: TouchlineTypography.display,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0,
                     ),
                   );
                   final matchday = Text(
-                    'MATCHDAY / ${_today(date)}',
+                    'PERTANDINGAN / ${_today(date)}',
                     style: const TextStyle(
-                      fontSize: 10,
-                      letterSpacing: 1.4,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                      letterSpacing: 0,
+                      fontWeight: FontWeight.w700,
                     ),
                   );
                   final searchButton = IconButton(
@@ -468,21 +472,22 @@ class _HomePageState extends State<HomePage> {
               Text(
                 _greeting(),
                 style: const TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1,
+                  fontFamily: TouchlineTypography.display,
+                  fontSize: TouchlineTypography.titleScale,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
                 ),
               ),
               const Text(
-                'IL CALCIO, OGNI GIORNO.',
+                'Sepak bola, setiap hari.',
                 style: TextStyle(
-                  fontSize: 10,
-                  letterSpacing: 2,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  letterSpacing: 0,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 26),
-              _section('IL PALINSESTO', 'Partita in evidenza'),
+              _section('Hari ini', 'Pertandingan unggulan'),
               FutureBuilder<List<CompetitionMatches>>(
                 future: api.hasApiKey ? _loadMatches() : null,
                 builder: (context, s) {
@@ -528,10 +533,7 @@ class _HomePageState extends State<HomePage> {
               Row(
                 children: [
                   Expanded(
-                    child: _section(
-                      'SCEGLI IL CAMPIONATO',
-                      'Segui la tua lega',
-                    ),
+                    child: _section('Pilih kompetisi', 'Semua kompetisi'),
                   ),
                   if (selectedOption > 0)
                     FavoriteToggle(
@@ -573,7 +575,7 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 22),
               _section(
-                'HARI INI',
+                'Hari ini',
                 'Jadwal & hasil',
                 action: 'Semua pertandingan',
                 onTap: () => onOpen(1),
@@ -740,10 +742,10 @@ Widget _section(
                 Text(
                   eyebrow,
                   style: TextStyle(
-                    fontSize: 9,
-                    letterSpacing: 1.8,
+                    fontSize: 11,
+                    letterSpacing: 0,
                     color: tokens.coral,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 Text(
@@ -752,7 +754,7 @@ Widget _section(
                     fontSize: 19,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -.4,
-                    fontFamily: 'Space Grotesk',
+                    fontFamily: TouchlineTypography.display,
                   ),
                 ),
               ],
@@ -775,7 +777,7 @@ String _greeting() => DateTime.now().hour < 12
 Widget _lastUpdated(BuildContext context, FootballApi api, String key) {
   final snapshot = api.snapshotFor(key);
   if (snapshot == null) return const SizedBox.shrink();
-  final local = snapshot.updatedAt.toLocal();
+  final local = snapshot.updatedAt.toUtc().add(const Duration(hours: 7));
   final time =
       '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   final tokens = TouchlineTheme.of(context);
@@ -810,29 +812,31 @@ Widget _lastUpdated(BuildContext context, FootballApi api, String key) {
 Widget _featuredEmpty(BuildContext context, AsyncSnapshot snapshot) {
   final tokens = TouchlineTheme.of(context);
   return Container(
-    padding: const EdgeInsets.all(22),
+    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
     decoration: BoxDecoration(
-      color: tokens.pitch,
-      borderRadius: BorderRadius.circular(5),
+      color: tokens.surface,
+      border: Border(bottom: BorderSide(color: tokens.border)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'LANGSUNG DARI LAPANGAN',
+          'Pertandingan unggulan',
           style: TextStyle(
-            color: tokens.lime,
-            fontSize: 10,
-            letterSpacing: 1.7,
+            color: tokens.coral,
+            fontSize: 11,
+            letterSpacing: 0,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 12),
         Text(
-          snapshot.hasError ? 'DATA BELUM TERSEDIA' : 'MENUNGGU KICK-OFF',
+          snapshot.hasError ? 'Data belum tersedia' : 'Menunggu jadwal',
           style: TextStyle(
-            color: tokens.contentOnPitch,
-            fontSize: 22,
-            fontWeight: FontWeight.w900,
+            color: tokens.contentPrimary,
+            fontFamily: TouchlineTypography.display,
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 8),
@@ -840,12 +844,7 @@ Widget _featuredEmpty(BuildContext context, AsyncSnapshot snapshot) {
           snapshot.hasError
               ? _message(snapshot.error!)
               : 'Pilih tanggal atau kompetisi untuk melihat pertandingan.',
-          style: TextStyle(color: tokens.contentOnPitch.withValues(alpha: .8)),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'FOOTBALL-DATA.ORG  /  PEMBARUAN SESUAI PAKET API',
-          style: TextStyle(color: tokens.lime, fontSize: 8, letterSpacing: 1),
+          style: TextStyle(color: tokens.contentSecondary),
         ),
       ],
     ),
@@ -871,11 +870,11 @@ Widget _competitionSectionHeader(Competition competition) => Builder(
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            competition.name.toUpperCase(),
+            competition.name,
             style: TextStyle(
               fontSize: 11,
-              letterSpacing: 1.1,
-              fontWeight: FontWeight.w900,
+              letterSpacing: 0,
+              fontWeight: FontWeight.w700,
               color: TouchlineTheme.of(context).pitch,
             ),
           ),
@@ -1156,7 +1155,7 @@ class Featured extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               Text(
-                '${match.utcDate.toLocal().hour.toString().padLeft(2, '0')}:${match.utcDate.toLocal().minute.toString().padLeft(2, '0')}  ·  ${match.venue ?? 'Waktu lokal'}',
+                '${TouchlineTime.jakartaDate(match.utcDate).hour.toString().padLeft(2, '0')}:${TouchlineTime.jakartaDate(match.utcDate).minute.toString().padLeft(2, '0')} WIB · ${match.venue ?? 'Stadion belum tersedia'}',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: tokens.contentOnPitch.withValues(alpha: .8),
@@ -1210,6 +1209,7 @@ class MatchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = TouchlineTheme.of(context);
+    final jakarta = TouchlineTime.jakartaDate(match.utcDate);
     final statusBadge = switch (match.status) {
       'IN_PLAY' || 'LIVE' || 'EXTRA_TIME' || 'PENALTY_SHOOTOUT' => 'LIVE',
       'PAUSED' || 'HALFTIME' => 'HT',
@@ -1236,11 +1236,13 @@ class MatchRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${match.utcDate.toLocal().hour.toString().padLeft(2, '0')}:${match.utcDate.toLocal().minute.toString().padLeft(2, '0')}',
+                      '${jakarta.hour.toString().padLeft(2, '0')}:${jakarta.minute.toString().padLeft(2, '0')}',
                       style: TextStyle(
                         color: tokens.contentSecondary,
+                        fontFamily: TouchlineTypography.display,
+                        fontSize: 16,
                         fontFeatures: const [FontFeature.tabularFigures()],
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     if (statusBadge != null)
@@ -1826,7 +1828,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
         children: [
           const Expanded(
             child: _PageTitle(
-              kicker: 'FIXTURES / RESULTS',
+              kicker: 'Jadwal dan hasil',
               title: 'Pusat pertandingan',
             ),
           ),
@@ -2631,18 +2633,18 @@ class _PageTitle extends StatelessWidget {
             kicker,
             style: TextStyle(
               color: TouchlineTheme.of(context).coral,
-              letterSpacing: 1.7,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
+              letterSpacing: 0,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
             ),
           ),
           Text(
             title,
             style: const TextStyle(
-              fontSize: 29,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -1,
-              fontFamily: 'Space Grotesk',
+              fontFamily: TouchlineTypography.display,
+              fontSize: 32,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0,
             ),
           ),
         ],
@@ -2840,6 +2842,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
           );
         }
         final match = state.data!;
+        final jakarta = TouchlineTime.jakartaDate(match.utcDate);
         _updateLiveRefresh(match);
         final tokens = TouchlineTheme.of(context);
         return ListView(
@@ -2850,8 +2853,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: tokens.coral,
-                letterSpacing: 1.4,
-                fontWeight: FontWeight.bold,
+                fontFamily: TouchlineTypography.body,
+                letterSpacing: 0,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 24),
@@ -2878,8 +2882,10 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           match.homeScore?.toString() ?? '–',
                           style: TextStyle(
                             color: tokens.contentOnPitch,
-                            fontSize: 40,
-                            fontWeight: FontWeight.w900,
+                            fontFamily: TouchlineTypography.display,
+                            fontSize: TouchlineTypography.scoreScale,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Text(
@@ -2890,8 +2896,10 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           match.awayScore?.toString() ?? '–',
                           style: TextStyle(
                             color: tokens.contentOnPitch,
-                            fontSize: 40,
-                            fontWeight: FontWeight.w900,
+                            fontFamily: TouchlineTypography.display,
+                            fontSize: TouchlineTypography.scoreScale,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Expanded(
@@ -2906,7 +2914,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                     const SizedBox(height: 15),
                     Text(
                       match.statusLabel.toUpperCase(),
-                      style: TextStyle(color: tokens.lime, letterSpacing: 1.5),
+                      style: TextStyle(color: tokens.lime, letterSpacing: 0),
                     ),
                   ],
                 ),
@@ -2914,7 +2922,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
             ),
             const SizedBox(height: 24),
             Text(
-              '${match.utcDate.toLocal().toString().substring(0, 16)} · Waktu perangkat',
+              '${jakarta.day.toString().padLeft(2, '0')}.${jakarta.month.toString().padLeft(2, '0')}.${jakarta.year} · ${jakarta.hour.toString().padLeft(2, '0')}:${jakarta.minute.toString().padLeft(2, '0')} WIB',
             ),
             _lastUpdated(context, widget.api, 'matches/${widget.matchId}'),
             if (match.matchday != null)
@@ -2945,8 +2953,12 @@ class _MatchDetailPageState extends State<MatchDetailPage>
               ),
             const Divider(),
             const Text(
-              'TIMELINE',
-              style: TextStyle(letterSpacing: 1.5, fontWeight: FontWeight.bold),
+              'Timeline',
+              style: TextStyle(
+                fontFamily: TouchlineTypography.display,
+                letterSpacing: 0,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             if (match.events.isEmpty)
               _Empty(
@@ -3118,7 +3130,7 @@ class FavoritesPage extends StatelessWidget {
       if (codes.isEmpty && store.teams.isEmpty) {
         return Column(
           children: [
-            _PageTitle(kicker: 'PERSONAL EDITION', title: 'Favorit'),
+            _PageTitle(kicker: 'Ikuti klub dan kompetisi', title: 'Favorit'),
             Spacer(),
             Icon(Icons.bookmark_outline, size: 52, color: tokens.pitch),
             const _Empty(
@@ -3131,14 +3143,17 @@ class FavoritesPage extends StatelessWidget {
       return ListView(
         padding: const EdgeInsets.all(18),
         children: [
-          const _PageTitle(kicker: 'PERSONAL EDITION', title: 'Favorit'),
+          const _PageTitle(
+            kicker: 'Ikuti klub dan kompetisi',
+            title: 'Favorit',
+          ),
           if (codes.isNotEmpty)
             Text(
-              'KOMPETISI',
+              'Kompetisi',
               style: TextStyle(
                 color: tokens.coral,
                 fontWeight: FontWeight.bold,
-                letterSpacing: 1.4,
+                letterSpacing: 0,
               ),
             ),
           ...competitions
@@ -3158,11 +3173,11 @@ class FavoritesPage extends StatelessWidget {
               ),
           if (store.teams.isNotEmpty)
             Text(
-              'KLUB',
+              'Klub',
               style: TextStyle(
                 color: tokens.coral,
                 fontWeight: FontWeight.bold,
-                letterSpacing: 1.4,
+                letterSpacing: 0,
               ),
             ),
           ...store.teams.map(
@@ -3177,11 +3192,11 @@ class FavoritesPage extends StatelessWidget {
           ),
           if (store.teams.isNotEmpty)
             Text(
-              'PERTANDINGAN KLUB FAVORIT',
+              'Pertandingan klub favorit',
               style: TextStyle(
                 color: tokens.coral,
                 fontWeight: FontWeight.bold,
-                letterSpacing: 1.4,
+                letterSpacing: 0,
               ),
             ),
           if (store.teams.isNotEmpty)
@@ -3288,7 +3303,7 @@ class SettingsPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
-        const _PageTitle(kicker: 'PREFERENSI / PERSONAL', title: 'Pengaturan'),
+        const _PageTitle(kicker: 'Akun dan preferensi', title: 'Pengaturan'),
         const SizedBox(height: 12),
         AnimatedBuilder(
           animation: account,
@@ -3308,11 +3323,11 @@ class SettingsPage extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Text(
-          'TEMA',
+          'Tema',
           style: TextStyle(
             color: tokens.coral,
-            letterSpacing: 1.6,
-            fontWeight: FontWeight.bold,
+            letterSpacing: 0,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 8),
@@ -3344,11 +3359,11 @@ class SettingsPage extends StatelessWidget {
         ),
         const SizedBox(height: 28),
         Text(
-          'DATA & PRIVASI',
+          'Data dan privasi',
           style: TextStyle(
             color: tokens.coral,
-            letterSpacing: 1.6,
-            fontWeight: FontWeight.bold,
+            letterSpacing: 0,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const ListTile(
@@ -3376,11 +3391,11 @@ class SettingsPage extends StatelessWidget {
         ),
         const Divider(height: 32),
         Text(
-          'TENTANG',
+          'Tentang',
           style: TextStyle(
             color: tokens.coral,
-            letterSpacing: 1.6,
-            fontWeight: FontWeight.bold,
+            letterSpacing: 0,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const ListTile(

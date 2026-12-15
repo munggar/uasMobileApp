@@ -1049,22 +1049,17 @@ class FootballApi {
             _snapshotAliases[aliasKey] = combinedSnapshot;
           }
         }
-        final localStart = DateTime(
-          rangeStart.year,
-          rangeStart.month,
-          rangeStart.day,
-        );
-        final localEnd = DateTime(
-          rangeEnd.year,
-          rangeEnd.month,
-          rangeEnd.day + 1,
-        );
+        final localStart = TouchlineTime.calendarDate(rangeStart);
+        final localEnd = TouchlineTime.calendarDate(rangeEnd)
+            .add(const Duration(days: 1));
         final allMatches =
             ((data['matches'] as List<dynamic>?) ?? [])
                 .whereType<Map<String, dynamic>>()
                 .map(Match.fromJson)
                 .where((match) {
-                  final local = TouchlineTime.jakartaDate(match.utcDate);
+                  final local = TouchlineTime.calendarDate(
+                    TouchlineTime.jakartaDate(match.utcDate),
+                  );
                   return !local.isBefore(localStart) &&
                       local.isBefore(localEnd);
                 })

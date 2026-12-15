@@ -1,8 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_uas/core/config/competitions.dart';
+import 'package:project_uas/core/config/touchline_theme.dart';
 import 'package:project_uas/data/models/football.dart';
 
 void main() {
+  test('Touchline visual identity uses central sports typography', () {
+    expect(TouchlineTypography.display, 'Barlow Condensed');
+    expect(TouchlineTypography.body, 'IBM Plex Sans');
+    expect(TouchlineTypography.scoreScale, 48);
+  });
   test('competition codes are centrally configured', () {
     expect(competitions.map((e) => e.code), [
       'WC',

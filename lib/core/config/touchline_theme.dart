@@ -128,5 +128,16 @@ abstract final class TouchlineSpace {
   static const compactGutter = 16.0;
   static const wideGutter = 32.0;
   static const contentMaxWidth = 1120.0;
-  static const desktopBreakpoint = 960.0;
+  static const desktopBreakpoint = 720.0;
+}
+
+abstract final class TouchlineTypography {
+  static const display = 'Barlow Condensed';
+  static const body = 'IBM Plex Sans';
+
+  static const titleScale = 32.0;
+  static const sectionScale = 22.0;
+  static const scoreScale = 48.0;
+  static const bodyScale = 14.0;
+  static const labelScale = 11.0;
 }

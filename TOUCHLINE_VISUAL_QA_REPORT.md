@@ -33,3 +33,16 @@
 | `flutter run -d chrome --web-port 80` debug session | BLOCKED | Chrome debug service failed with `AppConnectionException`; Flutter then reported a missing incremental dill. Static release output loaded and rendered successfully. |
 
 This report is limited to the browser screenshots and deterministic widget viewports listed above; it is not a claim of Android visual acceptance.
+
+## 2026-12-15 visual identity pass
+
+Status: **PARTIAL**
+
+- Barlow Condensed and IBM Plex Sans loaded successfully in the Flutter Web release build.
+- Desktop browser screenshots inspected: Dashboard, Competition Explorer, Favorites, and Settings.
+- The redesigned featured empty state uses neutral surfaces instead of a large green block.
+- Navigation and major headlines preserve the warm-paper/pitch-green/lime/coral identity.
+- Navigation rail now switches to bottom navigation below 720 CSS pixels; desktop retains the rail.
+- A WIB fixture filtering fix was required and verified by 57 widget/unit tests.
+- Match Detail, populated Search, populated Match Center, and physical compact viewport screenshots remain NOT VERIFIED.
+- The browser automation session could not switch from 1024 CSS px to a requested 390 px viewport, so the captured 390 px image is not claimed as a real mobile layout verification.
