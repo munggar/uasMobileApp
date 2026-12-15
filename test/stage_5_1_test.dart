@@ -476,6 +476,7 @@ void main() {
         apiFootballRequests.every(
           (uri) =>
               uri.queryParameters.containsKey('date') &&
+              uri.queryParameters['season'] == '2026' &&
               uri.queryParameters['timezone'] == 'Asia/Jakarta' &&
               uri.queryParameters['league'] == '274',
         ),
@@ -1445,6 +1446,7 @@ void main() {
             .every(
               (uri) =>
                   uri.queryParameters['league'] == '274' &&
+                  uri.queryParameters['season'] == '2026' &&
                   uri.queryParameters['timezone'] == 'Asia/Jakarta',
             ),
         isTrue,
@@ -1464,6 +1466,45 @@ void main() {
       await expectLater(api.scorers('ID1'), throwsA(isA<ApiFailure>()));
     },
   );
+
+  test('Liga 1 fixture ranges include API-Football seasons and refresh each segment', () async {
+    SharedPreferences.setMockInitialValues({});
+    final transport = _TestTransport(
+      (_) => const ApiResponse(200, '{"response":[]}'),
+    );
+    final api = FootballApi(
+      apiFootballToken: 'api-football-test',
+      transport: transport,
+    );
+    final from = DateTime(2026, 6, 30);
+    final to = DateTime(2026, 7, 1);
+
+    final groups = await api.matchesForCompetitions(
+      ['ID1'],
+      dateFrom: from,
+      dateTo: to,
+    );
+    final firstRequests = transport.requestUris
+        .where((uri) => uri.path == '/fixtures')
+        .toList();
+
+    expect(groups.single.error, isNull);
+    expect(firstRequests, hasLength(2));
+    expect(firstRequests.map((uri) => uri.queryParameters['season']).toSet(), {
+      '2025',
+      '2026',
+    });
+
+    await api.refreshMatchesForCompetitions(
+      ['ID1'],
+      dateFrom: from,
+      dateTo: to,
+    );
+    expect(
+      transport.requestUris.where((uri) => uri.path == '/fixtures'),
+      hasLength(4),
+    );
+  });
 }
 
 class _TestTransport implements ApiTransport {

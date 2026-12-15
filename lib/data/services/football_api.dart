@@ -634,6 +634,29 @@ class FootballApi {
   String _additionalFixturesKey(String provider, DateTime from, DateTime to) =>
       '$provider/fixtures?from=${_datePart(from)}&to=${_datePart(to)}';
 
+  int _apiFootballSeasonForDate(DateTime date) =>
+      date.month >= 7 ? date.year : date.year - 1;
+
+  List<({DateTime from, DateTime to, int season})> _apiFootballSeasonRanges(
+    DateTime from,
+    DateTime to,
+  ) {
+    final lastDay = DateTime(to.year, to.month, to.day);
+    var day = DateTime(from.year, from.month, from.day);
+    final ranges = <({DateTime from, DateTime to, int season})>[];
+    while (!day.isAfter(lastDay)) {
+      final season = _apiFootballSeasonForDate(day);
+      final seasonEnd = DateTime(season + 1, 6, 30);
+      final end = lastDay.isBefore(seasonEnd) ? lastDay : seasonEnd;
+      ranges.add((from: day, to: end, season: season));
+      day = end.add(const Duration(days: 1));
+    }
+    return ranges;
+  }
+
+  String _apiFootballRangeKey(DateTime from, DateTime to, int season) =>
+      'api-football/fixtures?from=${_datePart(from)}&to=${_datePart(to)}&season=$season&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
+
   Future<({List<Match> matches, ApiFailure? error})> _additionalFixtures(
     DateTime from,
     DateTime to, {
@@ -675,29 +698,30 @@ class FootballApi {
         );
         while (!day.isAfter(lastDay)) {
           final dayPart = _datePart(day);
+          final season = _apiFootballSeasonForDate(day);
           final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
             'date': dayPart,
+            'season': '$season',
             'timezone': 'Asia/Jakarta',
             'league': '$apiFootballIndonesiaLiga1Id',
           });
           final key =
-              'api-football/fixtures?date=$dayPart&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
+              'api-football/fixtures?date=$dayPart&season=$season&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
           requests.add(loadApiFootballDate(uri, key));
           day = day.add(const Duration(days: 1));
         }
       } else {
-        final key = _additionalFixturesKey(
-          'api-football',
-          localStart,
-          DateTime(to.year, to.month, to.day),
-        );
-        final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
-          'from': _datePart(localStart),
-          'to': _datePart(DateTime(to.year, to.month, to.day)),
-          'timezone': 'Asia/Jakarta',
-          'league': '$apiFootballIndonesiaLiga1Id',
-        });
-        requests.add(loadApiFootballDate(uri, key));
+        for (final range in _apiFootballSeasonRanges(from, to)) {
+          final key = _apiFootballRangeKey(range.from, range.to, range.season);
+          final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
+            'from': _datePart(range.from),
+            'to': _datePart(range.to),
+            'season': '${range.season}',
+            'timezone': 'Asia/Jakarta',
+            'league': '$apiFootballIndonesiaLiga1Id',
+          });
+          requests.add(loadApiFootballDate(uri, key));
+        }
       }
     }
     if (_hasSportMonksProvider) {
@@ -782,26 +806,9 @@ class FootballApi {
 
   Future<void> _invalidateAdditionalFixtures(DateTime from, DateTime to) async {
     final localStart = DateTime(from.year, from.month, from.day);
-    final localEnd = DateTime(to.year, to.month, to.day + 1);
-    final start = localStart;
-    final end = localEnd.subtract(const Duration(microseconds: 1));
-    for (final provider in ['api-football', 'sportmonks']) {
-      if (provider == 'api-football' &&
-          DateTime(from.year, from.month, from.day) ==
-              DateTime(to.year, to.month, to.day)) {
-        var day = DateTime.utc(start.year, start.month, start.day);
-        final lastDay = DateTime.utc(end.year, end.month, end.day);
-        while (!day.isAfter(lastDay)) {
-          final dayPart = _datePart(day);
-          final key =
-              'api-football/fixtures?date=$dayPart&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
-          _additionalCache.remove(key);
-          await _storage.invalidateCache(key);
-          day = day.add(const Duration(days: 1));
-        }
-        continue;
-      }
-      final key = _additionalFixturesKey(provider, start, end);
+    final localEnd = DateTime(to.year, to.month, to.day);
+
+    Future<void> invalidate(String key) async {
       final pending = _additionalPending[key];
       if (pending != null) {
         await pending.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -809,6 +816,23 @@ class FootballApi {
       _additionalCache.remove(key);
       await _storage.invalidateCache(key);
     }
+
+    if (localStart == localEnd) {
+      final season = _apiFootballSeasonForDate(localStart);
+      final date = _datePart(localStart);
+      await invalidate(
+        'api-football/fixtures?date=$date&season=$season&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id',
+      );
+    } else {
+      for (final range in _apiFootballSeasonRanges(localStart, localEnd)) {
+        await invalidate(
+          _apiFootballRangeKey(range.from, range.to, range.season),
+        );
+      }
+    }
+    await invalidate(
+      _additionalFixturesKey('sportmonks', localStart, localEnd),
+    );
   }
 
   void _recordQuotaHeaders(ApiResponse response) {
