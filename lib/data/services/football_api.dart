@@ -59,6 +59,8 @@ class FootballApi {
   final int _maxConcurrentRequests;
   final Uri _baseUri;
   bool get hasApiKey => _token.isNotEmpty;
+  bool get hasLiga1Provider =>
+      _apiFootballToken.isNotEmpty || _hasSportMonksProvider;
   ApiFailure get missingApiKeyFailure => const ApiFailure(
     'Tambahkan API key melalui --dart-define=FOOTBALL_DATA_API_KEY=...',
     kind: ApiFailureKind.configuration,
@@ -73,6 +75,14 @@ class FootballApi {
   final Set<String> _restricted = {};
   final Map<String, DateTime> _savedAt = {};
   final Set<String> _cachedKeys = {};
+  final Map<String, List<DateTime>> _providerRequests = {
+    'api-football': <DateTime>[],
+    'sportmonks': <DateTime>[],
+  };
+  final Map<String, DateTime?> _providerBlockedUntil = {
+    'api-football': null,
+    'sportmonks': null,
+  };
 
   bool get _hasSportMonksProvider =>
       _sportMonksToken.isNotEmpty || (kIsWeb && _sportMonksProxyUri != null);
@@ -446,11 +456,64 @@ class FootballApi {
     }
   }
 
+  Future<void> _acquireProviderSlot(String provider) async {
+    final blockedUntil = _providerBlockedUntil[provider];
+    if (blockedUntil != null && DateTime.now().isBefore(blockedUntil)) {
+      throw ApiFailure(
+        'Kuota $provider terbatas. Coba lagi beberapa saat.',
+        kind: ApiFailureKind.rateLimited,
+      );
+    }
+    final limit = provider == 'api-football' ? 9 : 10;
+    while (true) {
+      final now = DateTime.now();
+      final requests = _providerRequests[provider]!;
+      requests.removeWhere(
+        (time) => now.difference(time) >= const Duration(minutes: 1),
+      );
+      if (requests.length < limit) return requests.add(now);
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
+
+  void _recordAdditionalQuota(String provider, ApiResponse response) {
+    String header(String name) => response.headers.entries
+        .firstWhere(
+          (entry) => entry.key.toLowerCase() == name.toLowerCase(),
+          orElse: () => const MapEntry('', ''),
+        )
+        .value;
+    final remaining = int.tryParse(
+      header(
+        provider == 'api-football'
+            ? 'x-ratelimit-requests-remaining-minute'
+            : 'X-RateLimit-Remaining-Minute',
+      ),
+    );
+    if (response.statusCode == 429) {
+      final reset = int.tryParse(
+        header('Retry-After').isNotEmpty
+            ? header('Retry-After')
+            : header('X-RequestCounter-Reset'),
+      );
+      _providerBlockedUntil[provider] = DateTime.now().add(
+        Duration(seconds: reset != null && reset > 0 ? reset : 60),
+      );
+    } else if (remaining != null && remaining <= 0) {
+      _providerBlockedUntil[provider] = DateTime.now().add(
+        const Duration(seconds: 60),
+      );
+    } else if (remaining != null && remaining > 0) {
+      _providerBlockedUntil[provider] = null;
+    }
+  }
+
   Future<Map<String, dynamic>> _getAdditionalJson(
     String key,
     Uri uri,
     Map<String, String> headers, {
     bool refresh = false,
+    String provider = 'api-football',
   }) async {
     final cached = _additionalCache[key];
     if (!refresh &&
@@ -463,7 +526,13 @@ class FootballApi {
       if (!refresh) return pending;
       await pending.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     }
-    final request = _loadAdditionalJson(key, uri, headers, refresh: refresh);
+    final request = _loadAdditionalJson(
+      key,
+      uri,
+      headers,
+      refresh: refresh,
+      provider: provider,
+    );
     _additionalPending[key] = request;
     return request.whenComplete(() => _additionalPending.remove(key));
   }
@@ -473,6 +542,7 @@ class FootballApi {
     Uri uri,
     Map<String, String> headers, {
     required bool refresh,
+    required String provider,
   }) async {
     final local = refresh ? null : await _storage.readCache(key);
     if (local != null &&
@@ -481,9 +551,11 @@ class FootballApi {
       return local.data;
     }
     try {
+      await _acquireProviderSlot(provider);
       final response = await _transport
           .get(uri, headers)
           .timeout(const Duration(seconds: 15));
+      _recordAdditionalQuota(provider, response);
       if (response.statusCode == 429) {
         throw const ApiFailure(
           'Kuota API pertandingan tambahan habis. Coba lagi nanti.',
@@ -568,16 +640,19 @@ class FootballApi {
     bool refresh = false,
   }) async {
     final localStart = DateTime(from.year, from.month, from.day);
-    final localEnd = DateTime(to.year, to.month, to.day + 1);
-    final utcStart = localStart.toUtc();
-    final utcEnd = localEnd.subtract(const Duration(microseconds: 1)).toUtc();
     final requests = <Future<List<Match>>>[];
     if (_apiFootballToken.isNotEmpty) {
       Future<List<Match>> loadApiFootballDate(Uri uri, String key) =>
-          _getAdditionalJson(key, uri, {
-            'Accept': 'application/json',
-            'x-apisports-key': _apiFootballToken,
-          }, refresh: refresh).then((data) {
+          _getAdditionalJson(
+            key,
+            uri,
+            {
+              'Accept': 'application/json',
+              'x-apisports-key': _apiFootballToken,
+            },
+            refresh: refresh,
+            provider: 'api-football',
+          ).then((data) {
             final entries = data['response'];
             return entries is List<dynamic>
                 ? entries
@@ -592,40 +667,60 @@ class FootballApi {
           });
       final localToDate = DateTime(to.year, to.month, to.day);
       if (localStart == localToDate) {
-        var day = DateTime.utc(utcStart.year, utcStart.month, utcStart.day);
-        final lastDay = DateTime.utc(utcEnd.year, utcEnd.month, utcEnd.day);
+        var day = DateTime(localStart.year, localStart.month, localStart.day);
+        final lastDay = DateTime(
+          localToDate.year,
+          localToDate.month,
+          localToDate.day,
+        );
         while (!day.isAfter(lastDay)) {
           final dayPart = _datePart(day);
           final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
             'date': dayPart,
-            'timezone': 'UTC',
+            'timezone': 'Asia/Jakarta',
+            'league': '$apiFootballIndonesiaLiga1Id',
           });
-          final key = 'api-football/fixtures?date=$dayPart&timezone=UTC';
+          final key =
+              'api-football/fixtures?date=$dayPart&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
           requests.add(loadApiFootballDate(uri, key));
           day = day.add(const Duration(days: 1));
         }
       } else {
-        final key = _additionalFixturesKey('api-football', utcStart, utcEnd);
+        final key = _additionalFixturesKey(
+          'api-football',
+          localStart,
+          DateTime(to.year, to.month, to.day),
+        );
         final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
-          'from': _datePart(utcStart),
-          'to': _datePart(utcEnd),
+          'from': _datePart(localStart),
+          'to': _datePart(DateTime(to.year, to.month, to.day)),
+          'timezone': 'Asia/Jakarta',
+          'league': '$apiFootballIndonesiaLiga1Id',
         });
         requests.add(loadApiFootballDate(uri, key));
       }
     }
     if (_hasSportMonksProvider) {
-      final key = _additionalFixturesKey('sportmonks', utcStart, utcEnd);
+      final key = _additionalFixturesKey(
+        'sportmonks',
+        localStart,
+        DateTime(to.year, to.month, to.day),
+      );
       final uri = _sportMonksUri(
-        '/v3/football/fixtures/between/${_datePart(utcStart)}/${_datePart(utcEnd)}',
+        '/v3/football/fixtures/between/${_datePart(localStart)}/${_datePart(DateTime(to.year, to.month, to.day))}',
         {
           'include': 'participants;league.country;scores;state;venue',
           'per_page': '50',
         },
       );
       requests.add(
-        _getAdditionalJson(key, uri, {
-          ..._sportMonksHeaders(),
-        }, refresh: refresh).then((data) {
+        _getAdditionalJson(
+          key,
+          uri,
+          {..._sportMonksHeaders()},
+          refresh: refresh,
+          provider: 'sportmonks',
+        ).then((data) {
           final entries = data['data'];
           return entries is List<dynamic>
               ? entries
@@ -675,8 +770,8 @@ class FootballApi {
   Future<void> _invalidateAdditionalFixtures(DateTime from, DateTime to) async {
     final localStart = DateTime(from.year, from.month, from.day);
     final localEnd = DateTime(to.year, to.month, to.day + 1);
-    final start = localStart.toUtc();
-    final end = localEnd.subtract(const Duration(microseconds: 1)).toUtc();
+    final start = localStart;
+    final end = localEnd.subtract(const Duration(microseconds: 1));
     for (final provider in ['api-football', 'sportmonks']) {
       if (provider == 'api-football' &&
           DateTime(from.year, from.month, from.day) ==
@@ -685,7 +780,8 @@ class FootballApi {
         final lastDay = DateTime.utc(end.year, end.month, end.day);
         while (!day.isAfter(lastDay)) {
           final dayPart = _datePart(day);
-          final key = 'api-football/fixtures?date=$dayPart&timezone=UTC';
+          final key =
+              'api-football/fixtures?date=$dayPart&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
           _additionalCache.remove(key);
           await _storage.invalidateCache(key);
           day = day.add(const Duration(days: 1));
@@ -760,9 +856,58 @@ class FootballApi {
 
   Future<FootballCompetition> competition(String code) async {
     if (competitionForCode(code).providerOnly) {
-      throw const ApiFailure(
-        'Metadata kompetisi Liga 1 tidak tersedia dari sumber utama.',
-        kind: ApiFailureKind.restricted,
+      if (_apiFootballToken.isEmpty) {
+        throw const ApiFailure(
+          'Metadata Liga 1 memerlukan API-Football.',
+          kind: ApiFailureKind.configuration,
+        );
+      }
+      const key = 'api-football/leagues?id=$apiFootballIndonesiaLiga1Id';
+      final data = await _getAdditionalJson(
+        key,
+        Uri.https('v3.football.api-sports.io', '/leagues', {
+          'id': '$apiFootballIndonesiaLiga1Id',
+        }),
+        {'Accept': 'application/json', 'x-apisports-key': _apiFootballToken},
+      );
+      final response = data['response'];
+      if (response is! List<dynamic> || response.isEmpty) {
+        throw const ApiFailure(
+          'API-Football tidak mengembalikan metadata Liga 1.',
+          kind: ApiFailureKind.malformedResponse,
+        );
+      }
+      final item = response.first;
+      if (item is! Map<String, dynamic>) {
+        throw const ApiFailure(
+          'Format metadata Liga 1 tidak sesuai.',
+          kind: ApiFailureKind.malformedResponse,
+        );
+      }
+      final league = item['league'] as Map<String, dynamic>? ?? const {};
+      final country = item['country'] as Map<String, dynamic>? ?? const {};
+      final seasons = ((item['seasons'] as List<dynamic>?) ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((season) {
+            final year = season['year'] as int?;
+            final start = season['start'] as String?;
+            final end = season['end'] as String?;
+            return FootballSeason(
+              id: year ?? 0,
+              startDate: start == null ? null : DateTime.tryParse(start),
+              endDate: end == null ? null : DateTime.tryParse(end),
+            );
+          })
+          .toList();
+      return FootballCompetition(
+        id: apiFootballIndonesiaLiga1Id,
+        code: 'ID1',
+        name: league['name'] as String? ?? 'Liga 1 Indonesia',
+        area: country['name'] as String? ?? 'Indonesia',
+        type: 'LEAGUE',
+        emblem: league['logo'] as String?,
+        currentSeason: seasons.isEmpty ? null : seasons.last,
+        seasons: seasons,
       );
     }
     final data = await _get(
@@ -991,9 +1136,6 @@ class FootballApi {
     return uniqueCodes.map((code) {
       final error =
           groups[code]!.error ??
-          (uniqueCodes.isNotEmpty && code == uniqueCodes.first
-              ? additional.error
-              : null) ??
           (code == 'ID1' && noProviderKey
               ? const ApiFailure(
                   'Liga 1 memerlukan API_FOOTBALL_API_KEY atau SPORTMONKS_API_KEY.',
@@ -1015,6 +1157,17 @@ class FootballApi {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
+    if (a.competitionCode != null &&
+        b.competitionCode != null &&
+        a.competitionCode != b.competitionCode) {
+      return false;
+    }
+    if (a.source == b.source &&
+        a.sourceId != null &&
+        b.sourceId != null &&
+        a.sourceId != b.sourceId) {
+      return false;
+    }
     return normalize(a.home) == normalize(b.home) &&
         normalize(a.away) == normalize(b.away) &&
         a.utcDate.difference(b.utcDate).abs() <= const Duration(minutes: 15);

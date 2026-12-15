@@ -2017,13 +2017,14 @@ class CompetitionPage extends StatefulWidget {
 class _CompetitionPageState extends State<CompetitionPage> {
   int section = 0;
   int? _seasonYear;
+  DateTime _scheduleDate = DateTime.now();
   late Future<FootballCompetition>? _metadataFuture;
 
   @override
   void initState() {
     super.initState();
     section = widget.competition.standingsSupported ? 0 : 1;
-    _metadataFuture = widget.api.hasApiKey
+    _metadataFuture = widget.api.hasApiKey || widget.competition.providerOnly
         ? widget.api.competition(widget.competition.code)
         : null;
   }
@@ -2034,7 +2035,7 @@ class _CompetitionPageState extends State<CompetitionPage> {
     if (oldWidget.competition.code != widget.competition.code) {
       section = widget.competition.standingsSupported ? 0 : 1;
       _seasonYear = null;
-      _metadataFuture = widget.api.hasApiKey
+      _metadataFuture = widget.api.hasApiKey || widget.competition.providerOnly
           ? widget.api.competition(widget.competition.code)
           : null;
     }
@@ -2066,8 +2067,8 @@ class _CompetitionPageState extends State<CompetitionPage> {
       final sectionKeys = [
         if (widget.competition.standingsSupported) 0,
         1,
-        2,
-        3,
+        if (!widget.competition.providerOnly) 2,
+        if (!widget.competition.providerOnly) 3,
       ];
       return Column(
         children: [
@@ -2174,6 +2175,32 @@ class _CompetitionPageState extends State<CompetitionPage> {
               ),
             ),
           ),
+          if (section == 1)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: Text(
+                    '${_scheduleDate.day.toString().padLeft(2, '0')} '
+                    '${['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][_scheduleDate.month - 1]} '
+                    '${_scheduleDate.year}',
+                  ),
+                  onPressed: () async {
+                    final selected = await showDatePicker(
+                      context: context,
+                      initialDate: _scheduleDate,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (selected != null) {
+                      setState(() => _scheduleDate = selected);
+                    }
+                  },
+                ),
+              ),
+            ),
           Row(
             children: [
               Expanded(
@@ -2254,17 +2281,31 @@ class _CompetitionPageState extends State<CompetitionPage> {
                   )
                 : section == 1
                 ? FutureBuilder<List<Match>>(
-                    future: widget.api.hasApiKey
-                        ? widget.api.allMatches(
+                    future:
+                        widget.api.hasApiKey ||
+                            (widget.competition.providerOnly &&
+                                widget.api.hasLiga1Provider)
+                        ? widget.api.matches(
                             widget.competition.code,
-                            season: season,
+                            date: widget.competition.providerOnly
+                                ? _scheduleDate
+                                : null,
+                            season: widget.competition.providerOnly
+                                ? null
+                                : season,
                           )
                         : null,
                     builder: (c, s) {
-                      if (!widget.api.hasApiKey) {
-                        return Center(
-                          child: _error(c, widget.api.missingApiKeyFailure),
-                        );
+                      if (!widget.api.hasApiKey &&
+                          (!widget.competition.providerOnly ||
+                              !widget.api.hasLiga1Provider)) {
+                        final failure = widget.competition.providerOnly
+                            ? const ApiFailure(
+                                'Liga 1 memerlukan API-Football atau SportMonks.',
+                                kind: ApiFailureKind.configuration,
+                              )
+                            : widget.api.missingApiKeyFailure;
+                        return Center(child: _error(c, failure));
                       }
                       if (s.connectionState == ConnectionState.waiting) {
                         return const FootballSkeleton(
@@ -2658,7 +2699,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
       actions: [
         IconButton(
           tooltip: 'Muat ulang detail',
-          onPressed: _refreshing || !widget.api.hasApiKey
+          onPressed:
+              _refreshing ||
+                  (!widget.api.hasApiKey && !widget.api.hasLiga1Provider)
               ? null
               : _refreshMatch,
           icon: _refreshing
@@ -2671,11 +2714,26 @@ class _MatchDetailPageState extends State<MatchDetailPage>
       ],
     ),
     body: FutureBuilder<Match>(
-      future: widget.api.hasApiKey ? _matchFuture : null,
+      future:
+          widget.api.hasApiKey ||
+              (widget.fixture?.source != null &&
+                  widget.fixture?.source != 'football-data' &&
+                  widget.api.hasLiga1Provider)
+          ? _matchFuture
+          : null,
       builder: (context, state) {
-        if (!widget.api.hasApiKey) {
+        if (!widget.api.hasApiKey &&
+            (widget.fixture == null ||
+                widget.fixture?.source == 'football-data')) {
           return Center(
             child: _error(context, widget.api.missingApiKeyFailure),
+          );
+        }
+        if (!widget.api.hasApiKey && !widget.api.hasLiga1Provider) {
+          return const Center(
+            child: _Empty(
+              label: 'Detail Liga 1 memerlukan API-Football atau SportMonks.',
+            ),
           );
         }
         if (state.hasError) return Center(child: _error(context, state.error));
@@ -2839,10 +2897,11 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                   trailing: Text(event.minuteLabel),
                 );
               }),
-            Text(
-              'Data provided by football-data.org · Pembaruan mengikuti paket API.',
-              style: TextStyle(fontSize: 11, color: tokens.contentSecondary),
-            ),
+            Text(switch (match.source) {
+              'api-football' => 'Sumber data: API-Football',
+              'sportmonks' => 'Sumber data: SportMonks',
+              _ => 'Sumber data: football-data.org',
+            }, style: TextStyle(fontSize: 11, color: tokens.contentSecondary)),
           ],
         );
       },

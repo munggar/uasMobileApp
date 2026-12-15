@@ -474,7 +474,8 @@ void main() {
         apiFootballRequests.every(
           (uri) =>
               uri.queryParameters.containsKey('date') &&
-              uri.queryParameters['timezone'] == 'UTC',
+              uri.queryParameters['timezone'] == 'Asia/Jakarta' &&
+              uri.queryParameters['league'] == '274',
         ),
         isTrue,
       );
@@ -1257,6 +1258,90 @@ void main() {
     expect(find.text('EU'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  test(
+    'Liga 1 metadata and fixtures use API-Football, not Football-Data',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final transport = _TestTransport((uri) {
+        if (uri.host == 'api.football-data.org') {
+          fail('Liga 1 must not call Football-Data.org');
+        }
+        if (uri.path == '/leagues') {
+          return const ApiResponse(
+            200,
+            '{"response":[{"league":{"id":274,"name":"Liga 1","logo":"https://example.test/id1.png"},"country":{"name":"Indonesia"},"seasons":[{"year":2025,"start":"2025-08-01","end":"2026-05-30","current":true},{"year":2024,"start":"2024-08-01","end":"2025-05-30","current":false}]}]}',
+          );
+        }
+        if (uri.path == '/fixtures') {
+          return ApiResponse(
+            200,
+            jsonEncode({
+              'response': [
+                {
+                  'fixture': {
+                    'id': 27401,
+                    'date': '2026-12-03T10:00:00+07:00',
+                    'status': {'short': 'NS'},
+                    'venue': {'name': 'Gelora Stadium'},
+                  },
+                  'league': {'id': 274, 'name': 'Liga 1'},
+                  'teams': {
+                    'home': {'id': 1, 'name': 'Persija Jakarta'},
+                    'away': {'id': 2, 'name': 'Persib Bandung'},
+                  },
+                  'goals': {'home': null, 'away': null},
+                },
+              ],
+            }),
+          );
+        }
+        fail('Unexpected provider request: ${uri.host}${uri.path}');
+      });
+      final api = FootballApi(
+        token: 'unused',
+        apiFootballToken: 'api-football-test',
+        transport: transport,
+      );
+
+      final metadata = await api.competition('ID1');
+      final date = DateTime(2026, 12, 3);
+      final first = await api.matches('ID1', date: date);
+      final repeated = await api.matches('ID1', date: date);
+
+      expect(metadata.name, 'Liga 1');
+      expect(metadata.seasons, hasLength(2));
+      expect(first, hasLength(1));
+      expect(repeated, hasLength(1));
+      expect(
+        transport.requestUris.where((uri) => uri.path == '/fixtures'),
+        hasLength(1),
+      );
+      expect(
+        transport.requestUris
+            .where((uri) => uri.path == '/fixtures')
+            .every(
+              (uri) =>
+                  uri.queryParameters['league'] == '274' &&
+                  uri.queryParameters['timezone'] == 'Asia/Jakarta',
+            ),
+        isTrue,
+      );
+
+      await expectLater(
+        api.standings('ID1'),
+        throwsA(
+          isA<ApiFailure>().having(
+            (error) => error.kind,
+            'kind',
+            ApiFailureKind.restricted,
+          ),
+        ),
+      );
+      await expectLater(api.teams('ID1'), throwsA(isA<ApiFailure>()));
+      await expectLater(api.scorers('ID1'), throwsA(isA<ApiFailure>()));
+    },
+  );
 }
 
 class _TestTransport implements ApiTransport {

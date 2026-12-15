@@ -28,9 +28,9 @@ Football-Data.org saat ini mengizinkan origin `http://localhost`. Gunakan hostna
 - Logo klub dari URL crest API dengan fallback.
 - Akun Firebase Authentication (email/kata sandi, akses tamu anonim, dan upgrade tamu) setelah konfigurasi Firebase tersedia.
 
-Kompetisi yang terintegrasi: FIFA World Cup (`WC`), UEFA Champions League (`CL`), Bundesliga (`BL1`), Eredivisie (`DED`), Campeonato Brasileiro Série A (`BSA`), La Liga (`PD`), Ligue 1 (`FL1`), EFL Championship (`ELC`), Primeira Liga (`PPL`), UEFA European Championship (`EC`), Serie A (`SA`), dan Premier League (`PL`). Ketersediaan endpoint bergantung pada paket akun; paket gratis membatasi jumlah request. Kesalahan akses ditampilkan, bukan diganti data fiktif. Klasemen UEFA European Championship tidak tersedia pada paket yang diuji dan memang tidak dibuat-buat.
+Kompetisi yang terintegrasi: FIFA World Cup (`WC`), UEFA Champions League (`CL`), Bundesliga (`BL1`), Eredivisie (`DED`), Campeonato Brasileiro Série A (`BSA`), La Liga (`PD`), Ligue 1 (`FL1`), EFL Championship (`ELC`), Primeira Liga (`PPL`), UEFA European Championship (`EC`), Serie A (`SA`), dan Premier League (`PL`). Selain itu, Liga 1 Indonesia (`ID1`) menggunakan provider tambahan dan tidak diperlakukan sebagai kompetisi Football-Data.org. Ketersediaan endpoint bergantung pada paket akun; paket gratis membatasi jumlah request. Kesalahan akses ditampilkan, bukan diganti data fiktif. Klasemen UEFA European Championship tidak tersedia pada paket yang diuji dan memang tidak dibuat-buat.
 
-**Data provided by football-data.org, API-Football, and SportMonks.** Jadwal dan hasil menggabungkan respons provider yang dikonfigurasi. Klasemen, klub, dan pencetak gol tetap memakai Football-Data.org; Liga 1 Indonesia ditampilkan dari API tambahan hanya jika tersedia pada paket dan tanggal yang diminta.
+**Data provided by football-data.org, API-Football, and SportMonks.** Jadwal dan hasil menggabungkan respons provider yang dikonfigurasi. Klasemen, klub, dan pencetak gol tetap memakai Football-Data.org; Liga 1 Indonesia memakai metadata dan jadwal API-Football/SportMonks yang tersedia, sementara tab standings/teams/scorers disembunyikan karena integrasi tersebut belum dikonfirmasi oleh endpoint.
 
 ## Catatan cakupan
 
