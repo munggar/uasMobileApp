@@ -129,7 +129,7 @@ class FootballApi {
     if (season != null) {
       return _seasonPath('competitions/$code/matches', season);
     }
-    return _matchesPath(code, date ?? DateTime.now());
+    return _matchesPath(code, date ?? TouchlineTime.todayInJakarta());
   }
 
   String matchesRangeKey(
@@ -202,11 +202,11 @@ class FootballApi {
 
   Future<List<Match>> refreshMatches(String code, {DateTime? date}) async {
     if (competitionForCode(code).providerOnly) {
-      final selectedDate = date ?? DateTime.now();
+      final selectedDate = date ?? TouchlineTime.todayInJakarta();
       await _invalidateAdditionalFixtures(selectedDate, selectedDate);
       return _liga1Fixtures(selectedDate, selectedDate, refresh: true);
     }
-    final key = _matchesPath(code, date ?? DateTime.now());
+    final key = _matchesPath(code, date ?? TouchlineTime.todayInJakarta());
     _cache.remove(key);
     _savedAt.remove(key);
     _snapshotAliases.remove(key);
@@ -587,8 +587,23 @@ class FootballApi {
       }
       final errors = decoded['errors'];
       if (errors is Map && errors.isNotEmpty) {
+        final messages = errors.values
+            .map((value) => value.toString())
+            .toList();
+        final season = uri.queryParameters['season'];
+        if (provider == 'api-football' &&
+            messages.any(
+              (message) => message.toLowerCase().contains(
+                'free plans do not have access to this season',
+              ),
+            )) {
+          throw ApiFailure(
+            'Paket gratis API-Football tidak mencakup musim ${season ?? 'ini'}. Gunakan paket yang mendukung musim berjalan atau aktifkan SportMonks untuk jadwal Liga 1.',
+            kind: ApiFailureKind.restricted,
+          );
+        }
         throw ApiFailure(
-          'API ${uri.host} menolak permintaan: ${errors.values.join(', ')}',
+          'API ${uri.host} menolak permintaan: ${messages.join(', ')}',
           kind: ApiFailureKind.httpStatus,
         );
       }
@@ -855,7 +870,7 @@ class FootballApi {
     DateTime? date,
     int? season,
   }) async {
-    final d = date ?? DateTime.now();
+    final d = date ?? TouchlineTime.todayInJakarta();
     if (competitionForCode(code).providerOnly) {
       return _liga1Fixtures(d, d);
     }
@@ -1048,8 +1063,8 @@ class FootballApi {
   }) async {
     final uniqueCodes = codes.toSet().toList();
     if (uniqueCodes.isEmpty) return const [];
-    final rangeStart = dateFrom ?? date ?? DateTime.now();
-    final rangeEnd = dateTo ?? date ?? DateTime.now();
+    final rangeStart = dateFrom ?? date ?? TouchlineTime.todayInJakarta();
+    final rangeEnd = dateTo ?? date ?? TouchlineTime.todayInJakarta();
     final isRange = dateFrom != null || dateTo != null;
     final apiCodes = uniqueCodes
         .where((code) => !competitionForCode(code).providerOnly)
@@ -1231,8 +1246,8 @@ class FootballApi {
     DateTime? dateTo,
   }) async {
     final uniqueCodes = codes.toSet().toList();
-    final rangeStart = dateFrom ?? date ?? DateTime.now();
-    final rangeEnd = dateTo ?? date ?? DateTime.now();
+    final rangeStart = dateFrom ?? date ?? TouchlineTime.todayInJakarta();
+    final rangeEnd = dateTo ?? date ?? TouchlineTime.todayInJakarta();
     await _invalidateAdditionalFixtures(rangeStart, rangeEnd);
     final apiCodes = uniqueCodes
         .where((code) => !competitionForCode(code).providerOnly)
@@ -1253,7 +1268,7 @@ class FootballApi {
       for (final code in apiCodes) {
         final key = dateFrom != null || dateTo != null
             ? _matchesRangePath(code, rangeStart, rangeEnd)
-            : _matchesPath(code, date ?? DateTime.now());
+            : _matchesPath(code, date ?? TouchlineTime.todayInJakarta());
         _cache.remove(key);
         _savedAt.remove(key);
         _cachedKeys.remove(key);

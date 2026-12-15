@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/competitions.dart';
 import '../../core/config/touchline_theme.dart';
+import '../../core/time/touchline_time.dart';
 import '../../data/models/football.dart';
 import '../../data/services/football_api.dart';
 import '../../shared/widgets/loading_skeleton.dart';
@@ -46,7 +47,7 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   final _query = TextEditingController();
   _SearchScope _scope = _SearchScope.clubs;
-  DateTime _matchDate = DateTime.now();
+  DateTime _matchDate = TouchlineTime.todayInJakarta();
   List<_SearchResult> _results = const [];
   bool _loading = false;
   bool _searched = false;
@@ -237,7 +238,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
+    final now = TouchlineTime.todayInJakarta();
     final date = await showDatePicker(
       context: context,
       initialDate: _matchDate,

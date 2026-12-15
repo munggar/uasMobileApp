@@ -145,7 +145,7 @@ class _ShellState extends State<Shell> {
   int matchCompetition = 0, matchFilter = 3;
   late final api = FootballApi();
   late final favorites = FavoriteStore(LocalStore())..load();
-  DateTime date = TouchlineTime.selectedDate(TouchlineTime.jakartaNow());
+  DateTime date = TouchlineTime.todayInJakarta();
   @override
   Widget build(BuildContext context) {
     final selectedCompetition = competitions[selected == 0 ? 0 : selected - 1];
@@ -404,7 +404,7 @@ class _HomePageState extends State<HomePage> {
 
   void _scheduleDataRefresh() {
     _dataRefreshTimer?.cancel();
-    final now = DateTime.now();
+    final now = TouchlineTime.todayInJakarta();
     if (!api.hasApiKey ||
         date.year != now.year ||
         date.month != now.month ||
@@ -787,11 +787,14 @@ Widget _section(
 );
 String _today(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
-String _greeting() => DateTime.now().hour < 12
-    ? 'Selamat pagi.'
-    : DateTime.now().hour < 18
-    ? 'Selamat siang.'
-    : 'Selamat malam.';
+String _greeting() {
+  final hour = TouchlineTime.jakartaNow().hour;
+  return hour < 12
+      ? 'Selamat pagi.'
+      : hour < 18
+      ? 'Selamat siang.'
+      : 'Selamat malam.';
+}
 
 Widget _lastUpdated(BuildContext context, FootballApi api, String key) {
   final snapshot = api.snapshotFor(key);
@@ -917,7 +920,8 @@ Widget _partialFailure(ApiFailure error, VoidCallback retry) => Builder(
         Expanded(
           child: Text(error.message, style: const TextStyle(fontSize: 12)),
         ),
-        if (error.kind != ApiFailureKind.configuration)
+        if (error.kind != ApiFailureKind.configuration &&
+            error.kind != ApiFailureKind.restricted)
           IconButton(
             tooltip: 'Coba lagi',
             onPressed: retry,
@@ -1733,7 +1737,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
 
   void _scheduleAutoRefresh() {
     _refreshTimer?.cancel();
-    final now = DateTime.now();
+    final now = TouchlineTime.todayInJakarta();
     final isToday =
         widget.date.year == now.year &&
         widget.date.month == now.month &&
@@ -1813,7 +1817,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
   }
 
   Future<void> _chooseRange() async {
-    final now = DateTime.now();
+    final now = TouchlineTime.todayInJakarta();
     final selected = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
@@ -1832,7 +1836,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
       context: context,
       initialDate: widget.date,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      lastDate: TouchlineTime.todayInJakarta().add(const Duration(days: 365)),
     );
     if (selected != null && mounted) {
       setState(() => _range = null);
@@ -1878,9 +1882,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
               child: const Text('Kemarin'),
             ),
             TextButton(
-              onPressed: () => widget.onDate(
-                TouchlineTime.selectedDate(TouchlineTime.jakartaNow()),
-              ),
+              onPressed: () => widget.onDate(TouchlineTime.todayInJakarta()),
               child: const Text('Hari Ini'),
             ),
             Expanded(
@@ -2132,7 +2134,7 @@ class CompetitionPage extends StatefulWidget {
 class _CompetitionPageState extends State<CompetitionPage> {
   int section = 0;
   int? _seasonYear;
-  DateTime _scheduleDate = DateTime.now();
+  DateTime _scheduleDate = TouchlineTime.todayInJakarta();
   late Future<FootballCompetition>? _metadataFuture;
 
   @override
@@ -2307,7 +2309,9 @@ class _CompetitionPageState extends State<CompetitionPage> {
                       context: context,
                       initialDate: _scheduleDate,
                       firstDate: DateTime(2020),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                      lastDate: TouchlineTime.todayInJakarta().add(
+                        const Duration(days: 365),
+                      ),
                     );
                     if (selected != null) {
                       setState(() => _scheduleDate = selected);
@@ -3136,6 +3140,7 @@ class FavoritesPage extends StatelessWidget {
     animation: store,
     builder: (context, _) {
       final tokens = TouchlineTheme.of(context);
+      final today = TouchlineTime.todayInJakarta();
       final codes = store.keys
           .where((key) => key.startsWith('competition:'))
           .map((key) => key.substring(12))
@@ -3224,7 +3229,7 @@ class FavoritesPage extends StatelessWidget {
                   ? null
                   : api.matchesForCompetitions(
                       competitions.map((competition) => competition.code),
-                      date: DateTime.now(),
+                      date: today,
                     ),
               builder: (context, state) => !api.hasApiKey
                   ? _error(context, api.missingApiKeyFailure)
@@ -3275,7 +3280,7 @@ class FavoritesPage extends StatelessWidget {
                           _lastUpdated(
                             context,
                             api,
-                            api.matchesKey(group.code, date: DateTime.now()),
+                            api.matchesKey(group.code, date: today),
                           ),
                         ...state.data!
                             .expand((group) => group.matches)

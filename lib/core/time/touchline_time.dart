@@ -7,6 +7,9 @@ class TouchlineTime {
   static DateTime selectedDate(DateTime value) =>
       calendarDate(value.toUtc().add(durationJakarta));
 
+  static DateTime todayInJakarta([DateTime? now]) =>
+      calendarDate(jakartaDate(now ?? DateTime.now()));
+
   static DateTime jakartaNow([DateTime? now]) {
     final source = now?.toUtc() ?? DateTime.now().toUtc();
     return source.add(durationJakarta);

@@ -519,6 +519,57 @@ void main() {
     },
   );
 
+  test(
+    'free API-Football season restriction does not hide other league schedules',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final transport = _TestTransport((uri) {
+        if (uri.host == 'api.football-data.org') {
+          return const ApiResponse(
+            200,
+            '{"matches":[{"id":11,"utcDate":"2026-12-15T10:00:00Z","status":"SCHEDULED","competition":{"code":"PL","name":"Premier League"},"homeTeam":{"name":"Arsenal"},"awayTeam":{"name":"Chelsea"}},{"id":12,"utcDate":"2026-12-15T12:00:00Z","status":"SCHEDULED","competition":{"code":"PD","name":"La Liga"},"homeTeam":{"name":"Barcelona"},"awayTeam":{"name":"Atletico Madrid"}}]}',
+          );
+        }
+        return const ApiResponse(
+          200,
+          '{"errors":{"plan":"Free plans do not have access to this season, try from 2022 to 2024."},"response":[]}',
+        );
+      });
+      final api = FootballApi(
+        token: 'football-data-test',
+        apiFootballToken: 'api-football-test',
+        transport: transport,
+      );
+
+      final groups = await api.matchesForCompetitions([
+        'PL',
+        'PD',
+        'ID1',
+      ], date: DateTime(2026, 12, 15));
+      final premierLeague = groups.singleWhere((group) => group.code == 'PL');
+      final laLiga = groups.singleWhere((group) => group.code == 'PD');
+      final liga1 = groups.singleWhere((group) => group.code == 'ID1');
+      final visible = filterAndGroupMatches(
+        groups,
+        date: DateTime(2026, 12, 15),
+        status: MatchStatusFilter.all,
+      );
+
+      expect(premierLeague.matches.single.id, 11);
+      expect(laLiga.matches.single.id, 12);
+      expect(liga1.matches, isEmpty);
+      expect(liga1.error?.kind, ApiFailureKind.restricted);
+      expect(liga1.error?.message, contains('Paket gratis API-Football'));
+      expect(visible.map((group) => group.code), ['PL', 'PD', 'ID1']);
+      expect(
+        transport.requestUris
+            .singleWhere((uri) => uri.host == 'v3.football.api-sports.io')
+            .queryParameters['season'],
+        '2026',
+      );
+    },
+  );
+
   test('slow additional providers do not hide primary matches and report Liga 1 timeout', () async {
     SharedPreferences.setMockInitialValues({});
     final api = FootballApi(
@@ -1361,6 +1412,34 @@ void main() {
       );
     },
   );
+
+  test('Jakarta today conversion applies the UTC offset exactly once', () {
+    expect(
+      TouchlineTime.todayInJakarta(DateTime.utc(2026, 12, 15, 16, 59)),
+      DateTime(2026, 12, 15),
+    );
+    expect(
+      TouchlineTime.todayInJakarta(DateTime.utc(2026, 12, 15, 17)),
+      DateTime(2026, 12, 16),
+    );
+  });
+
+  test('match requests default to the current Jakarta calendar date', () async {
+    SharedPreferences.setMockInitialValues({});
+    final transport = _TestTransport(
+      (_) => const ApiResponse(200, '{"matches":[]}'),
+    );
+    final api = FootballApi(token: 'test-token', transport: transport);
+
+    await api.matchesForCompetitions(['PL']);
+
+    final request = transport.requestUris.singleWhere(
+      (uri) => uri.path == '/v4/competitions/PL/matches',
+    );
+    final today = TouchlineTime.todayInJakarta();
+    expect(request.queryParameters['dateFrom'], TouchlineTime.datePart(today));
+    expect(request.queryParameters['dateTo'], TouchlineTime.datePart(today));
+  });
 
   testWidgets('TeamLogo falls back when its image cannot decode', (
     tester,
