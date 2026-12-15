@@ -355,6 +355,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   Timer? _dataRefreshTimer;
+  late Future<List<CompetitionMatches>> _matchesFuture;
   FootballApi get api => widget.api;
   FavoriteStore get favorites => widget.favorites;
   Competition get competition => widget.competition;
@@ -372,18 +373,33 @@ class _HomePageState extends State<HomePage> {
   Future<List<CompetitionMatches>> _loadMatches() =>
       api.matchesForCompetitions(_codes, date: date);
 
+  Future<List<CompetitionMatches>> _matchesRequest() => api.hasApiKey
+      ? _loadMatches()
+      : Future.value(const <CompetitionMatches>[]);
+
   @override
   void initState() {
     super.initState();
+    _matchesFuture = _matchesRequest();
     _scheduleDataRefresh();
   }
 
   @override
   void didUpdateWidget(covariant HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.date != widget.date ||
+        oldWidget.api != widget.api ||
+        oldWidget.selectedOption != widget.selectedOption ||
+        oldWidget.competition.code != widget.competition.code) {
+      _matchesFuture = _matchesRequest();
+    }
     if (oldWidget.date != widget.date || oldWidget.api != widget.api) {
       _scheduleDataRefresh();
     }
+  }
+
+  void _reloadMatches() {
+    setState(() => _matchesFuture = _matchesRequest());
   }
 
   void _scheduleDataRefresh() {
@@ -396,7 +412,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     _dataRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
+      if (mounted) _reloadMatches();
     });
   }
 
@@ -408,7 +424,10 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(
-    onRefresh: () => api.refreshMatchesForCompetitions(_codes, date: date),
+    onRefresh: () async {
+      await api.refreshMatchesForCompetitions(_codes, date: date);
+      if (mounted) _reloadMatches();
+    },
     child: CustomScrollView(
       slivers: [
         SliverPadding(
@@ -489,7 +508,7 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 26),
               _section('Hari ini', 'Pertandingan unggulan'),
               FutureBuilder<List<CompetitionMatches>>(
-                future: api.hasApiKey ? _loadMatches() : null,
+                future: api.hasApiKey ? _matchesFuture : null,
                 builder: (context, s) {
                   if (!api.hasApiKey) {
                     return _featuredEmpty(
@@ -581,7 +600,7 @@ class _HomePageState extends State<HomePage> {
                 onTap: () => onOpen(1),
               ),
               FutureBuilder<List<CompetitionMatches>>(
-                future: api.hasApiKey ? _loadMatches() : null,
+                future: api.hasApiKey ? _matchesFuture : null,
                 builder: (context, s) {
                   if (!api.hasApiKey) {
                     return _error(context, api.missingApiKeyFailure);

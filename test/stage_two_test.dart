@@ -310,27 +310,30 @@ void main() {
     },
   );
 
-  test('timeout retries are bounded and offline fails once', () async {
-    SharedPreferences.setMockInitialValues({});
-    final timeout = _FakeTransport(const ApiResponse(200, '{}'))
-      ..failure = TimeoutException('timeout');
-    await expectLater(
-      FootballApi(token: 'test', transport: timeout).standings('PL'),
-      throwsA(
-        predicate((e) => e is ApiFailure && e.kind == ApiFailureKind.timeout),
-      ),
-    );
-    expect(timeout.requests, 3);
-    final offline = _FakeTransport(const ApiResponse(200, '{}'))
-      ..failure = const SocketException('offline');
-    await expectLater(
-      FootballApi(token: 'test', transport: offline).standings('PL'),
-      throwsA(
-        predicate((e) => e is ApiFailure && e.kind == ApiFailureKind.network),
-      ),
-    );
-    expect(offline.requests, 1);
-  });
+  test(
+    'timeouts and offline requests fail without repeated attempts',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final timeout = _FakeTransport(const ApiResponse(200, '{}'))
+        ..failure = TimeoutException('timeout');
+      await expectLater(
+        FootballApi(token: 'test', transport: timeout).standings('PL'),
+        throwsA(
+          predicate((e) => e is ApiFailure && e.kind == ApiFailureKind.timeout),
+        ),
+      );
+      expect(timeout.requests, 1);
+      final offline = _FakeTransport(const ApiResponse(200, '{}'))
+        ..failure = const SocketException('offline');
+      await expectLater(
+        FootballApi(token: 'test', transport: offline).standings('PL'),
+        throwsA(
+          predicate((e) => e is ApiFailure && e.kind == ApiFailureKind.network),
+        ),
+      );
+      expect(offline.requests, 1);
+    },
+  );
 
   test('browser Fetch failures carry CORS or network diagnosis', () async {
     SharedPreferences.setMockInitialValues({});

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -516,6 +517,27 @@ void main() {
       );
     },
   );
+
+  test('slow additional providers do not hide primary matches and report Liga 1 timeout', () async {
+    SharedPreferences.setMockInitialValues({});
+    final api = FootballApi(
+      token: 'football-data-test',
+      apiFootballToken: 'api-football-test',
+      sportMonksToken: 'sportmonks-test',
+      transport: _DelayedAdditionalTransport(),
+    );
+
+    final groups = await api.matchesForCompetitions([
+      'PL',
+      'ID1',
+    ], date: DateTime(2026, 12, 3));
+
+    final premierLeague = groups.singleWhere((group) => group.code == 'PL');
+    final liga1 = groups.singleWhere((group) => group.code == 'ID1');
+    expect(premierLeague.matches, hasLength(1));
+    expect(liga1.matches, isEmpty);
+    expect(liga1.error?.kind, ApiFailureKind.timeout);
+  });
 
   test(
     'match detail supplements missing Football-Data events from API-Football',
@@ -1457,5 +1479,18 @@ class _TestTransport implements ApiTransport {
     requestUris.add(uri);
     requestHeaders.add(headers);
     return responseFor(uri);
+  }
+}
+
+class _DelayedAdditionalTransport implements ApiTransport {
+  @override
+  Future<ApiResponse> get(Uri uri, Map<String, String> headers) async {
+    if (uri.host != 'api.football-data.org') {
+      return Completer<ApiResponse>().future;
+    }
+    return const ApiResponse(
+      200,
+      '{"matches":[{"id":42,"utcDate":"2026-12-03T08:00:00Z","status":"SCHEDULED","competition":{"code":"PL","name":"Premier League"},"homeTeam":{"name":"Arsenal"},"awayTeam":{"name":"Chelsea"}}]}',
+    );
   }
 }

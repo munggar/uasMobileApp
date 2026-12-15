@@ -389,12 +389,10 @@ class FootballApi {
         }
         return decoded;
       } on TimeoutException {
-        if (attempt == 2) {
-          throw const ApiFailure(
-            'Permintaan melewati batas waktu.',
-            kind: ApiFailureKind.timeout,
-          );
-        }
+        throw const ApiFailure(
+          'Permintaan melewati batas waktu.',
+          kind: ApiFailureKind.timeout,
+        );
       } on SocketException {
         throw const ApiFailure(
           'Tidak ada koneksi jaringan ke layanan data.',
@@ -741,7 +739,18 @@ class FootballApi {
     final settled = await Future.wait(
       requests.map((request) async {
         try {
-          return (matches: await request, error: null as ApiFailure?);
+          return (
+            matches: await request.timeout(const Duration(seconds: 4)),
+            error: null as ApiFailure?,
+          );
+        } on TimeoutException {
+          return (
+            matches: const <Match>[],
+            error: const ApiFailure(
+              'API pertandingan tambahan melewati batas waktu.',
+              kind: ApiFailureKind.timeout,
+            ),
+          );
         } on ApiFailure catch (error) {
           return (matches: const <Match>[], error: error);
         } catch (error) {
@@ -1140,6 +1149,8 @@ class FootballApi {
                   'Liga 1 memerlukan API_FOOTBALL_API_KEY atau SPORTMONKS_API_KEY.',
                   kind: ApiFailureKind.configuration,
                 )
+              : code == 'ID1' && matchesByCode[code]!.isEmpty
+              ? additional.error
               : null);
       return CompetitionMatches(code, matchesByCode[code]!, error: error);
     }).toList();
