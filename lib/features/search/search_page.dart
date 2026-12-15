@@ -335,7 +335,7 @@ class _SearchPageState extends State<SearchPage> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
                   child: Text(
                     _partialWarning!,
-                    style: TextStyle(color: tokens.coral, fontSize: 12),
+                    style: TextStyle(color: tokens.warning, fontSize: 12),
                   ),
                 ),
               Expanded(
@@ -425,7 +425,10 @@ class _SearchPageState extends State<SearchPage> {
     if (value is Match) {
       return ListTile(
         contentPadding: EdgeInsets.zero,
-        leading: Icon(Icons.sports_soccer_outlined, color: tokens.pitch),
+        leading: Icon(
+          Icons.sports_soccer_outlined,
+          color: tokens.accentSecondary,
+        ),
         title: Text(result.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(subtitle),
         trailing: value.homeScore == null
@@ -439,8 +442,8 @@ class _SearchPageState extends State<SearchPage> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
-        backgroundColor: tokens.pitch,
-        child: Icon(Icons.emoji_events_outlined, color: tokens.lime),
+        backgroundColor: tokens.surfaceMuted,
+        child: Icon(Icons.emoji_events_outlined, color: tokens.accentSecondary),
       ),
       title: Text(result.title),
       subtitle: Text(subtitle),
@@ -472,7 +475,7 @@ class _SearchPageTitle extends StatelessWidget {
         Text(
           kicker,
           style: TextStyle(
-            color: TouchlineTheme.of(context).coral,
+            color: TouchlineTheme.of(context).accentSecondary,
             letterSpacing: 0,
             fontSize: 11,
             fontWeight: FontWeight.w700,

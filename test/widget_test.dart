@@ -1,7 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:project_uas/main.dart' show TouchlineApp;
 import 'package:project_uas/core/config/competitions.dart';
 import 'package:project_uas/core/config/touchline_theme.dart';
 import 'package:project_uas/data/models/football.dart';
+import 'package:project_uas/shared/widgets/motion.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('Touchline visual identity uses central sports typography', () {
@@ -9,6 +13,140 @@ void main() {
     expect(TouchlineTypography.body, 'IBM Plex Sans');
     expect(TouchlineTypography.scoreScale, 48);
   });
+
+  test(
+    'Midnight Stadium palette matches the light and dark specifications',
+    () {
+      expect(
+        [
+          TouchlineTheme.dark.canvas,
+          TouchlineTheme.dark.surface,
+          TouchlineTheme.dark.surfaceMuted,
+          TouchlineTheme.dark.surfaceRaised,
+          TouchlineTheme.dark.accent,
+          TouchlineTheme.dark.accentSecondary,
+          TouchlineTheme.dark.contentPrimary,
+          TouchlineTheme.dark.contentSecondary,
+          TouchlineTheme.dark.contentMuted,
+          TouchlineTheme.dark.border,
+          TouchlineTheme.dark.error,
+          TouchlineTheme.dark.warning,
+        ],
+        [
+          const Color(0xff0b1220),
+          const Color(0xff111c2d),
+          const Color(0xff172438),
+          const Color(0xff1d2b40),
+          const Color(0xffb8f34a),
+          const Color(0xff64d8a5),
+          const Color(0xfff4f7fb),
+          const Color(0xffa5b3c6),
+          const Color(0xff8291a6),
+          const Color(0xff26364d),
+          const Color(0xffff647c),
+          const Color(0xffffc857),
+        ],
+      );
+      expect(
+        [
+          TouchlineTheme.light.canvas,
+          TouchlineTheme.light.surface,
+          TouchlineTheme.light.surfaceMuted,
+          TouchlineTheme.light.surfaceRaised,
+          TouchlineTheme.light.accent,
+          TouchlineTheme.light.accentSecondary,
+          TouchlineTheme.light.contentPrimary,
+          TouchlineTheme.light.contentSecondary,
+          TouchlineTheme.light.contentMuted,
+          TouchlineTheme.light.border,
+          TouchlineTheme.light.error,
+          TouchlineTheme.light.warning,
+        ],
+        [
+          const Color(0xfff4f6f9),
+          const Color(0xffffffff),
+          const Color(0xffe9eef4),
+          const Color(0xffffffff),
+          const Color(0xff7fae22),
+          const Color(0xff218a64),
+          const Color(0xff142033),
+          const Color(0xff526176),
+          const Color(0xff77869a),
+          const Color(0xffdce3ec),
+          const Color(0xffd83f57),
+          const Color(0xffa66a00),
+        ],
+      );
+    },
+  );
+
+  testWidgets('page transitions remove spatial motion when reduced', (
+    tester,
+  ) async {
+    for (final reduced in [false, true]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  TouchlinePageRoute<void>(
+                    builder: (_) => const Scaffold(body: Text('Detail')),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Detail'), findsOneWidget);
+      expect(
+        find.byType(SlideTransition),
+        reduced ? findsNothing : findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('application theme setting switches light and dark palettes', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const TouchlineApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pengaturan'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Terang'));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byType(NavigationBar)))
+          .scaffoldBackgroundColor,
+      TouchlineTheme.light.canvas,
+    );
+
+    await tester.tap(find.text('Gelap'));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byType(NavigationBar)))
+          .scaffoldBackgroundColor,
+      TouchlineTheme.dark.canvas,
+    );
+  });
+
   test('competition codes are centrally configured', () {
     expect(competitions.map((e) => e.code), [
       'WC',

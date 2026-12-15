@@ -9,11 +9,14 @@ class TouchlineTheme extends ThemeExtension<TouchlineTheme> {
     required this.surfaceMuted,
     required this.contentPrimary,
     required this.contentSecondary,
-    required this.contentOnPitch,
+    required this.contentMuted,
+    required this.contentOnAccent,
     required this.border,
-    required this.pitch,
-    required this.lime,
-    required this.coral,
+    required this.accent,
+    required this.accentSecondary,
+    required this.success,
+    required this.warning,
+    required this.error,
     required this.live,
   });
 
@@ -23,41 +26,50 @@ class TouchlineTheme extends ThemeExtension<TouchlineTheme> {
   final Color surfaceMuted;
   final Color contentPrimary;
   final Color contentSecondary;
-  final Color contentOnPitch;
+  final Color contentMuted;
+  final Color contentOnAccent;
   final Color border;
-  final Color pitch;
-  final Color lime;
-  final Color coral;
+  final Color accent;
+  final Color accentSecondary;
+  final Color success;
+  final Color warning;
+  final Color error;
   final Color live;
 
   static const light = TouchlineTheme(
-    canvas: Color(0xfff2f0e8),
-    surface: Color(0xfffffdf7),
+    canvas: Color(0xfff4f6f9),
+    surface: Color(0xffffffff),
     surfaceRaised: Color(0xffffffff),
-    surfaceMuted: Color(0xffe9e7de),
-    contentPrimary: Color(0xff1c2621),
-    contentSecondary: Color(0xff66716a),
-    contentOnPitch: Color(0xfff2f0e8),
-    border: Color(0xffd8d9d0),
-    pitch: Color(0xff153d32),
-    lime: Color(0xffc7e36a),
-    coral: Color(0xffd96b46),
-    live: Color(0xffbd492f),
+    surfaceMuted: Color(0xffe9eef4),
+    contentPrimary: Color(0xff142033),
+    contentSecondary: Color(0xff526176),
+    contentMuted: Color(0xff77869a),
+    contentOnAccent: Color(0xff142033),
+    border: Color(0xffdce3ec),
+    accent: Color(0xff7fae22),
+    accentSecondary: Color(0xff218a64),
+    success: Color(0xff218a64),
+    warning: Color(0xffa66a00),
+    error: Color(0xffd83f57),
+    live: Color(0xffd83f57),
   );
 
   static const dark = TouchlineTheme(
-    canvas: Color(0xff101a16),
-    surface: Color(0xff17231e),
-    surfaceRaised: Color(0xff1d2b24),
-    surfaceMuted: Color(0xff22342b),
-    contentPrimary: Color(0xfff2f0e8),
-    contentSecondary: Color(0xffb4beb6),
-    contentOnPitch: Color(0xfff2f0e8),
-    border: Color(0xff33483c),
-    pitch: Color(0xff153d32),
-    lime: Color(0xffc7e36a),
-    coral: Color(0xffe9815c),
-    live: Color(0xffff9a78),
+    canvas: Color(0xff0b1220),
+    surface: Color(0xff111c2d),
+    surfaceRaised: Color(0xff1d2b40),
+    surfaceMuted: Color(0xff172438),
+    contentPrimary: Color(0xfff4f7fb),
+    contentSecondary: Color(0xffa5b3c6),
+    contentMuted: Color(0xff8291a6),
+    contentOnAccent: Color(0xff0b1220),
+    border: Color(0xff26364d),
+    accent: Color(0xffb8f34a),
+    accentSecondary: Color(0xff64d8a5),
+    success: Color(0xff64d8a5),
+    warning: Color(0xffffc857),
+    error: Color(0xffff647c),
+    live: Color(0xffff647c),
   );
 
   static TouchlineTheme of(BuildContext context) =>
@@ -71,11 +83,14 @@ class TouchlineTheme extends ThemeExtension<TouchlineTheme> {
     Color? surfaceMuted,
     Color? contentPrimary,
     Color? contentSecondary,
-    Color? contentOnPitch,
+    Color? contentMuted,
+    Color? contentOnAccent,
     Color? border,
-    Color? pitch,
-    Color? lime,
-    Color? coral,
+    Color? accent,
+    Color? accentSecondary,
+    Color? success,
+    Color? warning,
+    Color? error,
     Color? live,
   }) => TouchlineTheme(
     canvas: canvas ?? this.canvas,
@@ -84,11 +99,14 @@ class TouchlineTheme extends ThemeExtension<TouchlineTheme> {
     surfaceMuted: surfaceMuted ?? this.surfaceMuted,
     contentPrimary: contentPrimary ?? this.contentPrimary,
     contentSecondary: contentSecondary ?? this.contentSecondary,
-    contentOnPitch: contentOnPitch ?? this.contentOnPitch,
+    contentMuted: contentMuted ?? this.contentMuted,
+    contentOnAccent: contentOnAccent ?? this.contentOnAccent,
     border: border ?? this.border,
-    pitch: pitch ?? this.pitch,
-    lime: lime ?? this.lime,
-    coral: coral ?? this.coral,
+    accent: accent ?? this.accent,
+    accentSecondary: accentSecondary ?? this.accentSecondary,
+    success: success ?? this.success,
+    warning: warning ?? this.warning,
+    error: error ?? this.error,
     live: live ?? this.live,
   );
 
@@ -106,11 +124,14 @@ class TouchlineTheme extends ThemeExtension<TouchlineTheme> {
         other.contentSecondary,
         t,
       )!,
-      contentOnPitch: Color.lerp(contentOnPitch, other.contentOnPitch, t)!,
+      contentMuted: Color.lerp(contentMuted, other.contentMuted, t)!,
+      contentOnAccent: Color.lerp(contentOnAccent, other.contentOnAccent, t)!,
       border: Color.lerp(border, other.border, t)!,
-      pitch: Color.lerp(pitch, other.pitch, t)!,
-      lime: Color.lerp(lime, other.lime, t)!,
-      coral: Color.lerp(coral, other.coral, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+      accentSecondary: Color.lerp(accentSecondary, other.accentSecondary, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      error: Color.lerp(error, other.error, t)!,
       live: Color.lerp(live, other.live, t)!,
     );
   }

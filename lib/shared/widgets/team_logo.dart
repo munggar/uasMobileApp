@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../../core/config/ball.dart';
+import '../../core/config/touchline_theme.dart';
 
 class TeamLogo extends StatelessWidget {
   const TeamLogo({
@@ -34,6 +34,7 @@ class TeamLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = TouchlineTheme.of(context);
     final url = crestUrl?.trim();
     final uri = url == null || url.isEmpty ? null : Uri.tryParse(url);
     final validUri =
@@ -48,11 +49,9 @@ class TeamLogo extends StatelessWidget {
         dimension: size,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: Theme.of(context).brightness == Brightness.dark
-                ? Ball.green
-                : Ball.paper,
+            color: tokens.surfaceMuted,
             shape: BoxShape.circle,
-            border: Border.all(color: Ball.green.withValues(alpha: .16)),
+            border: Border.all(color: tokens.border),
           ),
           child: !validUri && imageProviderOverride == null
               ? _fallback(context)
@@ -109,9 +108,7 @@ class TeamLogo extends StatelessWidget {
       dimension: 14,
       child: CircularProgressIndicator(
         strokeWidth: 1.5,
-        color: Theme.of(context).brightness == Brightness.dark
-            ? Ball.lime
-            : Ball.green,
+        color: TouchlineTheme.of(context).accent,
       ),
     ),
   );
@@ -122,9 +119,7 @@ class TeamLogo extends StatelessWidget {
       key: const ValueKey('team-logo-fallback'),
       textAlign: TextAlign.center,
       style: TextStyle(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? Ball.lime
-            : Ball.green,
+        color: TouchlineTheme.of(context).accent,
         fontSize: (size * .29).clamp(9, 16),
         fontWeight: FontWeight.w900,
         letterSpacing: -.3,

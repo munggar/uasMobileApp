@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/config/touchline_theme.dart';
+import '../../shared/widgets/motion.dart';
 import 'account_controller.dart';
 
 class AccountPage extends StatefulWidget {
@@ -101,7 +102,7 @@ class _AccountPageState extends State<AccountPage> {
                 Icon(
                   Icons.account_circle_outlined,
                   size: 56,
-                  color: tokens.pitch,
+                  color: tokens.accentSecondary,
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -177,7 +178,23 @@ class _AccountPageState extends State<AccountPage> {
                             dimension: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Text(_register ? 'Buat akun' : 'Masuk'),
+                        : AnimatedSwitcher(
+                            duration: AppMotion.duration(
+                              context,
+                              AppMotion.filterChange,
+                            ),
+                            transitionBuilder: (child, animation) =>
+                                AppMotion.fadeSlide(
+                                  context,
+                                  animation,
+                                  child,
+                                  offset: const Offset(0, .08),
+                                ),
+                            child: Text(
+                              _register ? 'Buat akun' : 'Masuk',
+                              key: ValueKey(_register),
+                            ),
+                          ),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'core/config/competitions.dart';
-import 'core/config/ball.dart';
 import 'core/config/touchline_theme.dart';
 import 'core/time/touchline_time.dart';
 import 'data/models/football.dart';
@@ -30,18 +29,37 @@ class TouchlineApp extends StatefulWidget {
   State<TouchlineApp> createState() => _TouchlineAppState();
 }
 
-class _TouchlineAppState extends State<TouchlineApp> {
+class _TouchlineAppState extends State<TouchlineApp>
+    with WidgetsBindingObserver {
   ThemeMode mode = ThemeMode.system;
+  bool _reduceMotion = false;
   final account = AccountController();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _reduceMotion = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .disableAnimations;
     unawaited(account.initialize());
   }
 
   @override
+  void didChangeAccessibilityFeatures() {
+    final reduced = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .disableAnimations;
+    if (_reduceMotion != reduced) setState(() => _reduceMotion = reduced);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     account.dispose();
     super.dispose();
   }
@@ -50,8 +68,10 @@ class _TouchlineAppState extends State<TouchlineApp> {
   Widget build(BuildContext context) => MaterialApp(
     title: 'TOUCHLINE',
     debugShowCheckedModeBanner: false,
-    themeAnimationDuration: const Duration(milliseconds: 240),
-    themeAnimationCurve: Curves.easeOutCubic,
+    themeAnimationDuration: _reduceMotion
+        ? Duration.zero
+        : AppMotion.themeChange,
+    themeAnimationCurve: AppMotion.enterCurve,
     themeMode: mode,
     theme: _theme(TouchlineTheme.light, Brightness.light),
     darkTheme: _theme(TouchlineTheme.dark, Brightness.dark),
@@ -68,60 +88,254 @@ class _TouchlineAppState extends State<TouchlineApp> {
     scaffoldBackgroundColor: tokens.canvas,
     colorScheme:
         ColorScheme.fromSeed(
-          seedColor: Ball.green,
+          seedColor: tokens.accent,
           brightness: brightness,
           surface: tokens.surface,
-          primary: Ball.green,
-          secondary: Ball.lime,
         ).copyWith(
+          primary: tokens.accent,
+          onPrimary: tokens.contentOnAccent,
+          secondary: tokens.accentSecondary,
+          onSecondary: tokens.contentOnAccent,
+          tertiary: tokens.accentSecondary,
+          onTertiary: tokens.contentOnAccent,
+          error: tokens.error,
+          onError: tokens.contentOnAccent,
+          surface: tokens.surface,
           onSurface: tokens.contentPrimary,
+          onSurfaceVariant: tokens.contentSecondary,
           outline: tokens.border,
-          surfaceContainerHighest: tokens.surfaceMuted,
+          outlineVariant: tokens.border.withValues(alpha: .72),
+          surfaceContainerLowest: tokens.canvas,
+          surfaceContainerLow: tokens.surface,
+          surfaceContainer: tokens.surfaceMuted,
+          surfaceContainerHigh: tokens.surfaceRaised,
+          surfaceContainerHighest: tokens.surfaceRaised,
         ),
     extensions: [tokens],
     fontFamily: TouchlineTypography.body,
     textTheme: TextTheme(
+      displayLarge: TextStyle(
+        color: tokens.contentPrimary,
+        fontFamily: TouchlineTypography.display,
+        fontSize: 48,
+        fontWeight: FontWeight.w700,
+      ),
+      displayMedium: TextStyle(
+        color: tokens.contentPrimary,
+        fontFamily: TouchlineTypography.display,
+        fontSize: 40,
+        fontWeight: FontWeight.w700,
+      ),
+      displaySmall: TextStyle(
+        color: tokens.contentPrimary,
+        fontFamily: TouchlineTypography.display,
+        fontSize: 34,
+        fontWeight: FontWeight.w700,
+      ),
       bodySmall: TextStyle(
-        color: tokens.contentSecondary,
+        color: tokens.contentMuted,
         fontFamily: TouchlineTypography.body,
+        fontSize: 12,
       ),
       bodyMedium: TextStyle(
         color: tokens.contentPrimary,
         fontFamily: TouchlineTypography.body,
+        fontSize: 14,
       ),
       bodyLarge: TextStyle(
         color: tokens.contentPrimary,
         fontFamily: TouchlineTypography.body,
+        fontSize: 16,
       ),
       headlineLarge: TextStyle(
         color: tokens.contentPrimary,
         fontFamily: TouchlineTypography.display,
+        fontSize: 32,
         fontWeight: FontWeight.w700,
       ),
       headlineMedium: TextStyle(
         color: tokens.contentPrimary,
         fontFamily: TouchlineTypography.display,
+        fontSize: 28,
+        fontWeight: FontWeight.w700,
+      ),
+      headlineSmall: TextStyle(
+        color: tokens.contentPrimary,
+        fontFamily: TouchlineTypography.display,
+        fontSize: 24,
         fontWeight: FontWeight.w700,
       ),
       titleMedium: TextStyle(
         color: tokens.contentPrimary,
         fontFamily: TouchlineTypography.display,
+        fontSize: 18,
         fontWeight: FontWeight.w700,
       ),
       titleLarge: TextStyle(
         color: tokens.contentPrimary,
         fontFamily: TouchlineTypography.display,
+        fontSize: 22,
         fontWeight: FontWeight.w700,
       ),
+      titleSmall: TextStyle(
+        color: tokens.contentSecondary,
+        fontFamily: TouchlineTypography.body,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+      labelSmall: TextStyle(
+        color: tokens.contentMuted,
+        fontFamily: TouchlineTypography.body,
+        fontSize: 11,
+      ),
     ),
-    dividerTheme: DividerThemeData(color: tokens.border, thickness: 1),
+    appBarTheme: AppBarTheme(
+      backgroundColor: tokens.canvas,
+      foregroundColor: tokens.contentPrimary,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      titleTextStyle: TextStyle(
+        color: tokens.contentPrimary,
+        fontFamily: TouchlineTypography.display,
+        fontWeight: FontWeight.w700,
+        fontSize: 20,
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: tokens.surface,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: tokens.border),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: tokens.surfaceMuted,
+      selectedColor: tokens.accent.withValues(alpha: .18),
+      checkmarkColor: tokens.accent,
+      side: BorderSide(color: tokens.border),
+      labelStyle: TextStyle(color: tokens.contentPrimary),
+      secondaryLabelStyle: TextStyle(color: tokens.accent),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    dividerTheme: DividerThemeData(
+      color: tokens.border,
+      thickness: 1,
+      space: 1,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: tokens.surface,
+      hintStyle: TextStyle(color: tokens.contentMuted),
+      labelStyle: TextStyle(color: tokens.contentSecondary),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: tokens.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: tokens.accent, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: tokens.error),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: tokens.error, width: 1.5),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: tokens.accent,
+        foregroundColor: tokens.contentOnAccent,
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: tokens.accentSecondary,
+        side: BorderSide(color: tokens.border),
+        minimumSize: const Size(48, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: tokens.accentSecondary),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: tokens.contentSecondary),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? tokens.accent.withValues(alpha: .16)
+              : tokens.surface,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? tokens.accent
+              : tokens.contentSecondary,
+        ),
+        side: WidgetStatePropertyAll(BorderSide(color: tokens.border)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+      ),
+    ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: tokens.surface,
       elevation: 0,
-      indicatorColor: tokens.lime.withValues(alpha: .42),
-      labelTextStyle: WidgetStatePropertyAll(
-        TextStyle(color: tokens.contentSecondary, fontSize: 11),
+      indicatorColor: tokens.accent.withValues(alpha: .18),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          color: states.contains(WidgetState.selected)
+              ? tokens.accent
+              : tokens.contentMuted,
+          fontSize: 11,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w500,
+        ),
       ),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: tokens.surface,
+      indicatorColor: tokens.accent.withValues(alpha: .18),
+      selectedIconTheme: IconThemeData(color: tokens.accent),
+      unselectedIconTheme: IconThemeData(color: tokens.contentMuted),
+      selectedLabelTextStyle: TextStyle(
+        color: tokens.accent,
+        fontWeight: FontWeight.w700,
+      ),
+      unselectedLabelTextStyle: TextStyle(color: tokens.contentMuted),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: tokens.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: tokens.surface,
+      modalBackgroundColor: tokens.surface,
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: tokens.surfaceRaised,
+      contentTextStyle: TextStyle(color: tokens.contentPrimary),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: tokens.accent,
+      linearTrackColor: tokens.border,
     ),
   );
 }
@@ -158,7 +372,7 @@ class _ShellState extends State<Shell> {
         onCompetition: (i) => setState(() => selected = i),
         onOpen: (i) => setState(() => tab = i),
         onSearch: () => Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(
+          TouchlinePageRoute<void>(
             builder: (_) => SearchPage(
               api: api,
               onOpenMatch: (id) => _openMatch(context, api, id),
@@ -206,7 +420,7 @@ class _ShellState extends State<Shell> {
         onClearCache: api.invalidateCache,
         account: widget.account,
         onAccount: () => Navigator.of(context).push<void>(
-          MaterialPageRoute<void>(
+          TouchlinePageRoute<void>(
             builder: (_) => AccountPage(account: widget.account),
           ),
         ),
@@ -244,11 +458,15 @@ class _ShellState extends State<Shell> {
           ),
         ];
         final currentPage = AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
+          duration: AppMotion.duration(context, AppMotion.tabSwitch),
+          switchInCurve: AppMotion.enterCurve,
+          switchOutCurve: AppMotion.exitCurve,
+          transitionBuilder: (child, animation) => AppMotion.fadeSlide(
+            context,
+            animation,
+            child,
+            offset: const Offset(.018, 0),
+          ),
           child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
         );
         return Scaffold(
@@ -263,20 +481,20 @@ class _ShellState extends State<Shell> {
                     labelType: NavigationRailLabelType.all,
                     minWidth: 76,
                     backgroundColor: tokens.surface,
-                    indicatorColor: tokens.lime.withValues(alpha: .42),
+                    indicatorColor: tokens.accent.withValues(alpha: .18),
                     leading: Padding(
                       padding: const EdgeInsets.fromLTRB(0, 18, 0, 24),
                       child: Container(
                         width: 42,
                         height: 42,
                         alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          color: Ball.green,
+                        decoration: BoxDecoration(
+                          color: tokens.accent,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.sports_soccer,
-                          color: Ball.lime,
+                          color: tokens.contentOnAccent,
                           size: 21,
                         ),
                       ),
@@ -582,7 +800,8 @@ class _HomePageState extends State<HomePage> {
                           : CompetitionLogo(competition: c, size: 19),
                       selected: active,
                       onSelected: (_) => onCompetition(i),
-                      selectedColor: TouchlineTheme.of(context).lime,
+                      selectedColor: TouchlineTheme.of(context).accent
+                          .withValues(alpha: .18),
                       backgroundColor: Theme.of(context)
                           .scaffoldBackgroundColor,
                       side: BorderSide(
@@ -763,7 +982,7 @@ Widget _section(
                   style: TextStyle(
                     fontSize: 11,
                     letterSpacing: 0,
-                    color: tokens.coral,
+                    color: tokens.accentSecondary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -845,7 +1064,7 @@ Widget _featuredEmpty(BuildContext context, AsyncSnapshot snapshot) {
         Text(
           'Pertandingan unggulan',
           style: TextStyle(
-            color: tokens.coral,
+            color: tokens.contentSecondary,
             fontSize: 11,
             letterSpacing: 0,
             fontWeight: FontWeight.w700,
@@ -897,7 +1116,7 @@ Widget _competitionSectionHeader(Competition competition) => Builder(
               fontSize: 11,
               letterSpacing: 0,
               fontWeight: FontWeight.w700,
-              color: TouchlineTheme.of(context).pitch,
+              color: TouchlineTheme.of(context).accentSecondary,
             ),
           ),
         ),
@@ -914,7 +1133,7 @@ Widget _partialFailure(ApiFailure error, VoidCallback retry) => Builder(
         Icon(
           Icons.cloud_off_outlined,
           size: 16,
-          color: TouchlineTheme.of(context).coral,
+          color: TouchlineTheme.of(context).warning,
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -1003,8 +1222,8 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel>
       final nextPage = (_currentPage + 1) % widget.matches.length;
       _controller.animateToPage(
         nextPage,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeInOut,
+        duration: AppMotion.duration(context, AppMotion.filterChange),
+        curve: AppMotion.enterCurve,
       );
     });
   }
@@ -1052,13 +1271,14 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel>
                 label:
                     'Pertandingan ${index + 1} dari ${widget.matches.length}',
                 selected: selected,
-                child: Container(
+                child: AnimatedContainer(
+                  duration: AppMotion.duration(context, AppMotion.filterChange),
                   width: selected ? 18 : 6,
                   height: 6,
                   margin: const EdgeInsets.symmetric(horizontal: 3),
                   decoration: BoxDecoration(
                     color: selected
-                        ? TouchlineTheme.of(context).lime
+                        ? TouchlineTheme.of(context).accent
                         : TouchlineTheme.of(context).border,
                     borderRadius: BorderRadius.circular(4),
                   ),
@@ -1078,27 +1298,32 @@ class Featured extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = TouchlineTheme.of(context);
-    return InkWell(
+    return PressMotion(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(5),
+      borderRadius: BorderRadius.circular(10),
       child: Hero(
         tag: 'match-${match.id}',
         child: Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: tokens.pitch,
-            borderRadius: BorderRadius.circular(5),
+            color: tokens.surfaceRaised,
+            border: Border.all(color: tokens.border),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Column(
             children: [
               Row(
                 children: [
-                  Icon(Icons.circle, size: 8, color: tokens.lime),
+                  Icon(
+                    Icons.circle,
+                    size: 8,
+                    color: match.live ? tokens.live : tokens.accent,
+                  ),
                   const SizedBox(width: 7),
                   Text(
                     match.statusLabel.toUpperCase(),
                     style: TextStyle(
-                      color: tokens.lime,
+                      color: match.live ? tokens.live : tokens.accent,
                       fontSize: 10,
                       letterSpacing: 1.5,
                       fontWeight: FontWeight.w700,
@@ -1124,7 +1349,7 @@ class Featured extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.right,
                       style: TextStyle(
-                        color: tokens.contentOnPitch,
+                        color: tokens.contentPrimary,
                         fontSize: 9,
                       ),
                     ),
@@ -1138,13 +1363,13 @@ class Featured extends StatelessWidget {
                     child: _team(
                       match.home,
                       match.homeCrest,
-                      labelColor: tokens.contentOnPitch,
+                      labelColor: tokens.contentPrimary,
                     ),
                   ),
                   Text(
                     match.homeScore == null ? '—' : '${match.homeScore}',
                     style: TextStyle(
-                      color: tokens.contentOnPitch,
+                      color: tokens.contentPrimary,
                       fontSize: 34,
                       fontWeight: FontWeight.w900,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1154,13 +1379,13 @@ class Featured extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Text(
                       ':',
-                      style: TextStyle(color: tokens.lime, fontSize: 24),
+                      style: TextStyle(color: tokens.accent, fontSize: 24),
                     ),
                   ),
                   Text(
                     match.awayScore == null ? '—' : '${match.awayScore}',
                     style: TextStyle(
-                      color: tokens.contentOnPitch,
+                      color: tokens.contentPrimary,
                       fontSize: 34,
                       fontWeight: FontWeight.w900,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1171,7 +1396,7 @@ class Featured extends StatelessWidget {
                       match.away,
                       match.awayCrest,
                       reverse: true,
-                      labelColor: tokens.contentOnPitch,
+                      labelColor: tokens.contentPrimary,
                     ),
                   ),
                 ],
@@ -1180,10 +1405,7 @@ class Featured extends StatelessWidget {
               Text(
                 '${TouchlineTime.jakartaDate(match.utcDate).hour.toString().padLeft(2, '0')}:${TouchlineTime.jakartaDate(match.utcDate).minute.toString().padLeft(2, '0')} WIB · ${match.venue ?? 'Stadion belum tersedia'}',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: tokens.contentOnPitch.withValues(alpha: .8),
-                  fontSize: 11,
-                ),
+                style: TextStyle(color: tokens.contentSecondary, fontSize: 11),
               ),
             ],
           ),
@@ -1197,7 +1419,7 @@ Widget _team(
   String name,
   String? crest, {
   bool reverse = false,
-  Color labelColor = Ball.paper,
+  Color? labelColor,
 }) => Column(
   children: [
     TeamLogo(teamName: name, crestUrl: crest),
@@ -1311,10 +1533,15 @@ class MatchRow extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
+                duration: AppMotion.duration(context, AppMotion.score),
+                transitionBuilder: (child, animation) => AppMotion.fadeSlide(
+                  context,
+                  animation,
+                  child,
+                  offset: const Offset(0, .08),
+                ),
                 child: Container(
+                  key: ValueKey('${match.homeScore}-${match.awayScore}'),
                   width: 52,
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   decoration: BoxDecoration(
@@ -1325,7 +1552,6 @@ class MatchRow extends StatelessWidget {
                     match.homeScore == null
                         ? '–'
                         : '${match.homeScore} : ${match.awayScore}',
-                    key: ValueKey('${match.homeScore}-${match.awayScore}'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: tokens.contentPrimary,
@@ -1365,7 +1591,7 @@ class MatchRow extends StatelessWidget {
 
 Future<void> _openMatch(BuildContext context, FootballApi api, int id) =>
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      TouchlinePageRoute<void>(
         builder: (_) => MatchDetailPage(api: api, matchId: id),
       ),
     );
@@ -1375,7 +1601,7 @@ Future<void> _openMatchFixture(
   FootballApi api,
   Match match,
 ) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
+  TouchlinePageRoute<void>(
     builder: (_) =>
         MatchDetailPage(api: api, matchId: match.id, fixture: match),
   ),
@@ -1396,7 +1622,7 @@ class _StandingLine extends StatelessWidget {
             child: Text(
               '${item.position}'.padLeft(2, '0'),
               style: TextStyle(
-                color: tokens.coral,
+                color: tokens.accentSecondary,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -1450,7 +1676,7 @@ class _StandingsTable extends StatelessWidget {
                           child: Text(
                             '${item.position}'.padLeft(2, '0'),
                             style: TextStyle(
-                              color: tokens.coral,
+                              color: tokens.accentSecondary,
                               fontWeight: FontWeight.w800,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
@@ -1491,7 +1717,7 @@ class _StandingsTable extends StatelessWidget {
                         Text(
                           '${item.points}',
                           style: TextStyle(
-                            color: tokens.pitch,
+                            color: tokens.accent,
                             fontWeight: FontWeight.w900,
                             fontSize: 17,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -1940,14 +2166,16 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
               child: AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 180),
+                duration: AppMotion.duration(context, AppMotion.filterChange),
                 decoration: BoxDecoration(
-                  color: selected ? Ball.green : Colors.transparent,
+                  color: selected
+                      ? TouchlineTheme.of(context).accent.withValues(alpha: .16)
+                      : Colors.transparent,
                   border: Border(
                     bottom: BorderSide(
-                      color: selected ? Ball.coral : Colors.transparent,
+                      color: selected
+                          ? TouchlineTheme.of(context).accent
+                          : Colors.transparent,
                       width: 2,
                     ),
                   ),
@@ -1966,7 +2194,9 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
                         ? 'BESOK'
                         : '${d.day}/${d.month}',
                     style: TextStyle(
-                      color: selected ? Ball.lime : null,
+                      color: selected
+                          ? TouchlineTheme.of(context).accent
+                          : null,
                       fontWeight: selected ? FontWeight.bold : null,
                     ),
                   ),
@@ -2096,10 +2326,8 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
                             ),
                           ...group.matches.asMap().entries.map(
                             (entry) => MatchRow(
+                              key: ValueKey('match-${entry.value.id}'),
                               match: entry.value,
-                              entranceDelay: Duration(
-                                milliseconds: entry.key.clamp(0, 6) * 32,
-                              ),
                               onTap: () =>
                                   _openMatchFixture(c, widget.api, entry.value),
                             ),
@@ -2329,16 +2557,27 @@ class _CompetitionPageState extends State<CompetitionPage> {
                     scrollDirection: Axis.horizontal,
                     children: List.generate(
                       sectionKeys.length,
-                      (i) => TextButton(
-                        onPressed: () =>
-                            setState(() => section = sectionKeys[i]),
-                        child: Text(
-                          [
-                            'Klasemen',
-                            'Jadwal',
-                            'Klub',
-                            'Pencetak gol',
-                          ][sectionKeys[i]],
+                      (i) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: ChoiceChip(
+                          key: ValueKey(
+                            'competition-section-${sectionKeys[i]}',
+                          ),
+                          label: Text(
+                            [
+                              'Klasemen',
+                              'Jadwal',
+                              'Klub',
+                              'Pencetak gol',
+                            ][sectionKeys[i]],
+                          ),
+                          selected: section == sectionKeys[i],
+                          showCheckmark: false,
+                          onSelected: (selected) {
+                            if (selected) {
+                              setState(() => section = sectionKeys[i]);
+                            }
+                          },
                         ),
                       ),
                     ),
@@ -2361,279 +2600,321 @@ class _CompetitionPageState extends State<CompetitionPage> {
             ],
           ),
           Expanded(
-            child: section == 0
-                ? FutureBuilder<List<Standing>>(
-                    future: widget.api.hasApiKey
-                        ? widget.api.standings(
-                            widget.competition.code,
-                            season: season,
-                          )
-                        : null,
-                    builder: (c, s) {
-                      if (!widget.api.hasApiKey) {
-                        return Center(
-                          child: _error(c, widget.api.missingApiKeyFailure),
-                        );
-                      }
-                      if (s.connectionState == ConnectionState.waiting) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.standings,
-                          lines: 8,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      if (s.hasError) return Center(child: _error(c, s.error));
-                      if (!s.hasData) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.standings,
-                          lines: 8,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      return Column(
-                        children: [
-                          _lastUpdated(c, widget.api, _freshnessKeyFor(season)),
-                          Expanded(child: _StandingsTable(items: s.data!)),
-                        ],
-                      );
-                    },
-                  )
-                : section == 1
-                ? FutureBuilder<List<Match>>(
-                    future:
-                        widget.api.hasApiKey ||
-                            (widget.competition.providerOnly &&
-                                widget.api.hasLiga1Provider)
-                        ? widget.api.matches(
-                            widget.competition.code,
-                            date: widget.competition.providerOnly
-                                ? _scheduleDate
-                                : null,
-                            season: widget.competition.providerOnly
-                                ? null
-                                : season,
-                          )
-                        : null,
-                    builder: (c, s) {
-                      if (!widget.api.hasApiKey &&
-                          (!widget.competition.providerOnly ||
-                              !widget.api.hasLiga1Provider)) {
-                        final failure = widget.competition.providerOnly
-                            ? const ApiFailure(
-                                'Liga 1 memerlukan API-Football atau SportMonks.',
-                                kind: ApiFailureKind.configuration,
+            child: AnimatedSwitcher(
+              duration: AppMotion.duration(context, AppMotion.filterChange),
+              transitionBuilder: (child, animation) => AppMotion.fadeSlide(
+                context,
+                animation,
+                child,
+                offset: const Offset(0, .02),
+              ),
+              child: KeyedSubtree(
+                key: ValueKey(section),
+                child: section == 0
+                    ? FutureBuilder<List<Standing>>(
+                        future: widget.api.hasApiKey
+                            ? widget.api.standings(
+                                widget.competition.code,
+                                season: season,
                               )
-                            : widget.api.missingApiKeyFailure;
-                        return Center(child: _error(c, failure));
-                      }
-                      if (s.connectionState == ConnectionState.waiting) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.matches,
-                          lines: 6,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      if (s.hasError) return Center(child: _error(c, s.error));
-                      if (!s.hasData) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.matches,
-                          lines: 6,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      return Column(
-                        children: [
-                          _lastUpdated(c, widget.api, _freshnessKeyFor(season)),
-                          Expanded(
-                            child: s.data!.isEmpty
-                                ? const Center(
-                                    child: _Empty(label: 'Belum ada jadwal.'),
+                            : null,
+                        builder: (c, s) {
+                          if (!widget.api.hasApiKey) {
+                            return Center(
+                              child: _error(c, widget.api.missingApiKeyFailure),
+                            );
+                          }
+                          if (s.connectionState == ConnectionState.waiting) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.standings,
+                              lines: 8,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          if (s.hasError) {
+                            return Center(child: _error(c, s.error));
+                          }
+                          if (!s.hasData) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.standings,
+                              lines: 8,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          return Column(
+                            children: [
+                              _lastUpdated(
+                                c,
+                                widget.api,
+                                _freshnessKeyFor(season),
+                              ),
+                              Expanded(child: _StandingsTable(items: s.data!)),
+                            ],
+                          );
+                        },
+                      )
+                    : section == 1
+                    ? FutureBuilder<List<Match>>(
+                        future:
+                            widget.api.hasApiKey ||
+                                (widget.competition.providerOnly &&
+                                    widget.api.hasLiga1Provider)
+                            ? widget.api.matches(
+                                widget.competition.code,
+                                date: widget.competition.providerOnly
+                                    ? _scheduleDate
+                                    : null,
+                                season: widget.competition.providerOnly
+                                    ? null
+                                    : season,
+                              )
+                            : null,
+                        builder: (c, s) {
+                          if (!widget.api.hasApiKey &&
+                              (!widget.competition.providerOnly ||
+                                  !widget.api.hasLiga1Provider)) {
+                            final failure = widget.competition.providerOnly
+                                ? const ApiFailure(
+                                    'Liga 1 memerlukan API-Football atau SportMonks.',
+                                    kind: ApiFailureKind.configuration,
                                   )
-                                : ListView(
-                                    children: s.data!
-                                        .map(
-                                          (m) => MatchRow(
-                                            match: m,
-                                            onTap: () => _openMatchFixture(
-                                              c,
-                                              widget.api,
-                                              m,
-                                            ),
-                                          ),
-                                        )
-                                        .toList(),
-                                  ),
-                          ),
-                        ],
-                      );
-                    },
-                  )
-                : section == 2
-                ? FutureBuilder<List<Team>>(
-                    future: widget.api.hasApiKey
-                        ? widget.api.teams(
-                            widget.competition.code,
-                            season: season,
-                          )
-                        : null,
-                    builder: (c, s) {
-                      if (!widget.api.hasApiKey) {
-                        return Center(
-                          child: _error(c, widget.api.missingApiKeyFailure),
-                        );
-                      }
-                      if (s.connectionState == ConnectionState.waiting) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.list,
-                          lines: 6,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      if (s.hasError) return Center(child: _error(c, s.error));
-                      if (!s.hasData) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.list,
-                          lines: 6,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      return Column(
-                        children: [
-                          _lastUpdated(c, widget.api, _freshnessKeyFor(season)),
-                          Expanded(
-                            child: s.data!.isEmpty
-                                ? const Center(
-                                    child: _Empty(
-                                      label: 'Daftar klub tidak tersedia.',
-                                    ),
-                                  )
-                                : ListView(
-                                    children: s.data!
-                                        .map(
-                                          (team) => ListTile(
-                                            leading: TeamLogo(
-                                              teamName: team.name,
-                                              crestUrl: team.crest,
-                                            ),
-                                            title: Text(team.name),
-                                            subtitle: Text(
-                                              [
-                                                    team.tla,
-                                                    team.country,
-                                                    team.founded?.toString(),
-                                                  ]
-                                                  .whereType<String>()
-                                                  .where((v) => v.isNotEmpty)
-                                                  .join(' · '),
-                                            ),
-                                            trailing: FavoriteToggle(
-                                              store: widget.favorites,
-                                              keyName: 'team:${team.id}',
-                                              team: team,
-                                              tooltip: 'Simpan klub',
-                                            ),
-                                            onTap: () =>
-                                                showModalBottomSheet<void>(
-                                                  context: c,
-                                                  builder: (_) =>
-                                                      TeamDetailSheet(
-                                                        team: team,
-                                                      ),
-                                                ),
-                                          ),
-                                        )
-                                        .toList(),
-                                  ),
-                          ),
-                        ],
-                      );
-                    },
-                  )
-                : section == 3
-                ? FutureBuilder<List<Scorer>>(
-                    future: widget.api.hasApiKey
-                        ? widget.api.scorers(
-                            widget.competition.code,
-                            season: season,
-                          )
-                        : null,
-                    builder: (c, s) {
-                      if (!widget.api.hasApiKey) {
-                        return Center(
-                          child: _error(c, widget.api.missingApiKeyFailure),
-                        );
-                      }
-                      if (s.connectionState == ConnectionState.waiting) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.list,
-                          lines: 6,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      if (s.hasError) return Center(child: _error(c, s.error));
-                      if (!s.hasData) {
-                        return const FootballSkeleton(
-                          type: FootballSkeletonType.list,
-                          lines: 6,
-                          padding: EdgeInsets.zero,
-                        );
-                      }
-                      return Column(
-                        children: [
-                          _lastUpdated(c, widget.api, _freshnessKeyFor(season)),
-                          Expanded(
-                            child: s.data!.isEmpty
-                                ? const Center(
-                                    child: _Empty(
-                                      label:
-                                          'Data pencetak gol belum tersedia.',
-                                    ),
-                                  )
-                                : ListView(
-                                    children: s.data!
-                                        .map(
-                                          (scorer) => ListTile(
-                                            leading: CircleAvatar(
-                                              backgroundColor:
-                                                  TouchlineTheme.of(c).pitch,
-                                              child: Text(
-                                                '${scorer.position}',
-                                                style: TextStyle(
-                                                  color: TouchlineTheme.of(c)
-                                                      .lime,
+                                : widget.api.missingApiKeyFailure;
+                            return Center(child: _error(c, failure));
+                          }
+                          if (s.connectionState == ConnectionState.waiting) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.matches,
+                              lines: 6,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          if (s.hasError) {
+                            return Center(child: _error(c, s.error));
+                          }
+                          if (!s.hasData) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.matches,
+                              lines: 6,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          return Column(
+                            children: [
+                              _lastUpdated(
+                                c,
+                                widget.api,
+                                _freshnessKeyFor(season),
+                              ),
+                              Expanded(
+                                child: s.data!.isEmpty
+                                    ? const Center(
+                                        child: _Empty(
+                                          label: 'Belum ada jadwal.',
+                                        ),
+                                      )
+                                    : ListView(
+                                        children: s.data!
+                                            .map(
+                                              (m) => MatchRow(
+                                                match: m,
+                                                onTap: () => _openMatchFixture(
+                                                  c,
+                                                  widget.api,
+                                                  m,
                                                 ),
                                               ),
-                                            ),
-                                            title: Text(scorer.name),
-                                            subtitle: Row(
-                                              children: [
-                                                TeamLogo(
-                                                  teamName: scorer.team,
-                                                  crestUrl: scorer.crest,
-                                                  size: 20,
+                                            )
+                                            .toList(),
+                                      ),
+                              ),
+                            ],
+                          );
+                        },
+                      )
+                    : section == 2
+                    ? FutureBuilder<List<Team>>(
+                        future: widget.api.hasApiKey
+                            ? widget.api.teams(
+                                widget.competition.code,
+                                season: season,
+                              )
+                            : null,
+                        builder: (c, s) {
+                          if (!widget.api.hasApiKey) {
+                            return Center(
+                              child: _error(c, widget.api.missingApiKeyFailure),
+                            );
+                          }
+                          if (s.connectionState == ConnectionState.waiting) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.list,
+                              lines: 6,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          if (s.hasError) {
+                            return Center(child: _error(c, s.error));
+                          }
+                          if (!s.hasData) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.list,
+                              lines: 6,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          return Column(
+                            children: [
+                              _lastUpdated(
+                                c,
+                                widget.api,
+                                _freshnessKeyFor(season),
+                              ),
+                              Expanded(
+                                child: s.data!.isEmpty
+                                    ? const Center(
+                                        child: _Empty(
+                                          label: 'Daftar klub tidak tersedia.',
+                                        ),
+                                      )
+                                    : ListView(
+                                        children: s.data!
+                                            .map(
+                                              (team) => ListTile(
+                                                leading: TeamLogo(
+                                                  teamName: team.name,
+                                                  crestUrl: team.crest,
                                                 ),
-                                                const SizedBox(width: 7),
-                                                Text(scorer.team),
-                                              ],
-                                            ),
-                                            trailing: Text(
-                                              '${scorer.goals} gol${scorer.assists == null ? '' : ' · ${scorer.assists} assist'}',
-                                              textAlign: TextAlign.right,
-                                            ),
-                                          ),
-                                        )
-                                        .toList(),
-                                  ),
-                          ),
-                        ],
-                      );
-                    },
-                  )
-                : const Center(
-                    child: _Empty(
-                      label: 'Top scorer memerlukan paket API yang mendukung endpoint scorers.',
-                    ),
-                  ),
+                                                title: Text(team.name),
+                                                subtitle: Text(
+                                                  [
+                                                        team.tla,
+                                                        team.country,
+                                                        team.founded
+                                                            ?.toString(),
+                                                      ]
+                                                      .whereType<String>()
+                                                      .where(
+                                                        (v) => v.isNotEmpty,
+                                                      )
+                                                      .join(' · '),
+                                                ),
+                                                trailing: FavoriteToggle(
+                                                  store: widget.favorites,
+                                                  keyName: 'team:${team.id}',
+                                                  team: team,
+                                                  tooltip: 'Simpan klub',
+                                                ),
+                                                onTap: () =>
+                                                    showModalBottomSheet<void>(
+                                                      context: c,
+                                                      builder: (_) =>
+                                                          TeamDetailSheet(
+                                                            team: team,
+                                                          ),
+                                                    ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                              ),
+                            ],
+                          );
+                        },
+                      )
+                    : section == 3
+                    ? FutureBuilder<List<Scorer>>(
+                        future: widget.api.hasApiKey
+                            ? widget.api.scorers(
+                                widget.competition.code,
+                                season: season,
+                              )
+                            : null,
+                        builder: (c, s) {
+                          if (!widget.api.hasApiKey) {
+                            return Center(
+                              child: _error(c, widget.api.missingApiKeyFailure),
+                            );
+                          }
+                          if (s.connectionState == ConnectionState.waiting) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.list,
+                              lines: 6,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          if (s.hasError) {
+                            return Center(child: _error(c, s.error));
+                          }
+                          if (!s.hasData) {
+                            return const FootballSkeleton(
+                              type: FootballSkeletonType.list,
+                              lines: 6,
+                              padding: EdgeInsets.zero,
+                            );
+                          }
+                          return Column(
+                            children: [
+                              _lastUpdated(
+                                c,
+                                widget.api,
+                                _freshnessKeyFor(season),
+                              ),
+                              Expanded(
+                                child: s.data!.isEmpty
+                                    ? const Center(
+                                        child: _Empty(
+                                          label: 'Data pencetak gol belum tersedia.',
+                                        ),
+                                      )
+                                    : ListView(
+                                        children: s.data!
+                                            .map(
+                                              (scorer) => ListTile(
+                                                leading: CircleAvatar(
+                                                  backgroundColor:
+                                                      TouchlineTheme.of(c)
+                                                          .surfaceMuted,
+                                                  child: Text(
+                                                    '${scorer.position}',
+                                                    style: TextStyle(
+                                                      color: TouchlineTheme.of(
+                                                        c,
+                                                      ).accent,
+                                                    ),
+                                                  ),
+                                                ),
+                                                title: Text(scorer.name),
+                                                subtitle: Row(
+                                                  children: [
+                                                    TeamLogo(
+                                                      teamName: scorer.team,
+                                                      crestUrl: scorer.crest,
+                                                      size: 20,
+                                                    ),
+                                                    const SizedBox(width: 7),
+                                                    Text(scorer.team),
+                                                  ],
+                                                ),
+                                                trailing: Text(
+                                                  '${scorer.goals} gol${scorer.assists == null ? '' : ' · ${scorer.assists} assist'}',
+                                                  textAlign: TextAlign.right,
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                              ),
+                            ],
+                          );
+                        },
+                      )
+                    : const Center(
+                        child: _Empty(
+                          label: 'Top scorer memerlukan paket API yang mendukung endpoint scorers.',
+                        ),
+                      ),
+              ),
+            ),
           ),
         ],
       );
@@ -2655,7 +2936,7 @@ class _PageTitle extends StatelessWidget {
           Text(
             kicker,
             style: TextStyle(
-              color: TouchlineTheme.of(context).coral,
+              color: TouchlineTheme.of(context).accentSecondary,
               letterSpacing: 0,
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -2698,15 +2979,15 @@ class FavoriteToggle extends StatelessWidget {
         onPressed: () =>
             team == null ? store.toggle(keyName) : store.toggleTeam(team!),
         icon: AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          transitionBuilder: (child, animation) =>
-              ScaleTransition(scale: animation, child: child),
+          duration: AppMotion.duration(context, AppMotion.favorite),
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(scale: animation, child: child),
+          ),
           child: Icon(
             active ? Icons.favorite : Icons.favorite_outline,
             key: ValueKey(active),
-            color: active ? tokens.coral : null,
+            color: active ? tokens.error : tokens.contentMuted,
           ),
         ),
       );
@@ -2875,7 +3156,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
               competitionDisplayName(match.competitionCode, match.competition),
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: tokens.coral,
+                color: tokens.accentSecondary,
                 fontFamily: TouchlineTypography.body,
                 letterSpacing: 0,
                 fontWeight: FontWeight.w700,
@@ -2887,7 +3168,8 @@ class _MatchDetailPageState extends State<MatchDetailPage>
               child: Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: tokens.pitch,
+                  color: tokens.surfaceRaised,
+                  border: Border.all(color: tokens.border),
                   borderRadius: BorderRadius.circular(5),
                 ),
                 child: Column(
@@ -2898,13 +3180,13 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           child: _team(
                             match.home,
                             match.homeCrest,
-                            labelColor: tokens.contentOnPitch,
+                            labelColor: tokens.contentPrimary,
                           ),
                         ),
                         Text(
                           match.homeScore?.toString() ?? '–',
                           style: TextStyle(
-                            color: tokens.contentOnPitch,
+                            color: tokens.contentPrimary,
                             fontFamily: TouchlineTypography.display,
                             fontSize: TouchlineTypography.scoreScale,
                             fontWeight: FontWeight.w700,
@@ -2913,12 +3195,12 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                         ),
                         Text(
                           ' : ',
-                          style: TextStyle(color: tokens.lime, fontSize: 26),
+                          style: TextStyle(color: tokens.accent, fontSize: 26),
                         ),
                         Text(
                           match.awayScore?.toString() ?? '–',
                           style: TextStyle(
-                            color: tokens.contentOnPitch,
+                            color: tokens.contentPrimary,
                             fontFamily: TouchlineTypography.display,
                             fontSize: TouchlineTypography.scoreScale,
                             fontWeight: FontWeight.w700,
@@ -2929,7 +3211,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                           child: _team(
                             match.away,
                             match.awayCrest,
-                            labelColor: tokens.contentOnPitch,
+                            labelColor: tokens.contentPrimary,
                           ),
                         ),
                       ],
@@ -2937,7 +3219,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                     const SizedBox(height: 15),
                     Text(
                       match.statusLabel.toUpperCase(),
-                      style: TextStyle(color: tokens.lime, letterSpacing: 0),
+                      style: TextStyle(color: tokens.accent, letterSpacing: 0),
                     ),
                   ],
                 ),
@@ -2992,9 +3274,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                 final isGoal = event.type == 'goal';
                 final isBooking = event.type == 'booking';
                 final cardColor = switch (event.card) {
-                  'YELLOW' => Colors.amber,
-                  'RED' || 'YELLOW_RED' => Colors.red,
-                  _ => tokens.pitch,
+                  'YELLOW' => tokens.warning,
+                  'RED' || 'YELLOW_RED' => tokens.error,
+                  _ => tokens.accentSecondary,
                 };
                 final cardLabel = switch (event.card) {
                   'YELLOW' => 'Kartu kuning',
@@ -3019,7 +3301,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                       ? Icon(Icons.square, color: cardColor, size: 19)
                       : Icon(
                           isGoal ? Icons.sports_soccer : Icons.swap_horiz,
-                          color: tokens.pitch,
+                          color: isGoal
+                              ? tokens.success
+                              : tokens.accentSecondary,
                         ),
                   title: Text(title),
                   subtitle: details.isEmpty ? null : Text(details.join(' · ')),
@@ -3111,7 +3395,7 @@ class _FavoriteSummary extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(Icons.bookmark_outline, color: tokens.pitch),
+              Icon(Icons.bookmark_outline, color: tokens.accentSecondary),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -3156,7 +3440,11 @@ class FavoritesPage extends StatelessWidget {
           children: [
             _PageTitle(kicker: 'Ikuti klub dan kompetisi', title: 'Favorit'),
             Spacer(),
-            Icon(Icons.bookmark_outline, size: 52, color: tokens.pitch),
+            Icon(
+              Icons.bookmark_outline,
+              size: 52,
+              color: tokens.accentSecondary,
+            ),
             const _Empty(
               label: 'Simpan klub dan kompetisi untuk membangun halamanmu.',
             ),
@@ -3175,7 +3463,7 @@ class FavoritesPage extends StatelessWidget {
             Text(
               'Kompetisi',
               style: TextStyle(
-                color: tokens.coral,
+                color: tokens.accentSecondary,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0,
               ),
@@ -3185,13 +3473,16 @@ class FavoritesPage extends StatelessWidget {
               .map(
                 (item) => ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: tokens.pitch,
-                    child: Icon(Icons.emoji_events, color: tokens.lime),
+                    backgroundColor: tokens.surfaceMuted,
+                    child: Icon(
+                      Icons.emoji_events,
+                      color: tokens.accentSecondary,
+                    ),
                   ),
                   title: Text(item.name),
                   trailing: IconButton(
                     onPressed: () => store.toggle('competition:${item.code}'),
-                    icon: Icon(Icons.star, color: tokens.coral),
+                    icon: Icon(Icons.star, color: tokens.accent),
                   ),
                 ),
               ),
@@ -3199,7 +3490,7 @@ class FavoritesPage extends StatelessWidget {
             Text(
               'Klub',
               style: TextStyle(
-                color: tokens.coral,
+                color: tokens.accentSecondary,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0,
               ),
@@ -3210,7 +3501,7 @@ class FavoritesPage extends StatelessWidget {
               title: Text(team.name),
               trailing: IconButton(
                 onPressed: () => store.toggleTeam(team),
-                icon: Icon(Icons.favorite, color: tokens.coral),
+                icon: Icon(Icons.favorite, color: tokens.error),
               ),
             ),
           ),
@@ -3218,7 +3509,7 @@ class FavoritesPage extends StatelessWidget {
             Text(
               'Pertandingan klub favorit',
               style: TextStyle(
-                color: tokens.coral,
+                color: tokens.accentSecondary,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0,
               ),
@@ -3349,7 +3640,7 @@ class SettingsPage extends StatelessWidget {
         Text(
           'Tema',
           style: TextStyle(
-            color: tokens.coral,
+            color: tokens.accentSecondary,
             letterSpacing: 0,
             fontWeight: FontWeight.w700,
           ),
@@ -3385,7 +3676,7 @@ class SettingsPage extends StatelessWidget {
         Text(
           'Data dan privasi',
           style: TextStyle(
-            color: tokens.coral,
+            color: tokens.accentSecondary,
             letterSpacing: 0,
             fontWeight: FontWeight.w700,
           ),
@@ -3417,7 +3708,7 @@ class SettingsPage extends StatelessWidget {
         Text(
           'Tentang',
           style: TextStyle(
-            color: tokens.coral,
+            color: tokens.accentSecondary,
             letterSpacing: 0,
             fontWeight: FontWeight.w700,
           ),

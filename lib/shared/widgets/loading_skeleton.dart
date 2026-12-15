@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'motion.dart';
+
 enum FootballSkeletonType {
   matches,
   standings,
@@ -31,7 +33,7 @@ class _FootballSkeletonState extends State<FootballSkeleton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1250),
+    duration: AppMotion.skeletonSweep,
   );
   bool _reducedMotion = false;
 
