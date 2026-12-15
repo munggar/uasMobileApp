@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_uas/core/config/competitions.dart';
+import 'package:project_uas/core/time/touchline_time.dart';
 import 'package:project_uas/data/models/competition_matches.dart';
 import 'package:project_uas/data/models/football.dart';
 import 'package:project_uas/data/services/football_api.dart';
@@ -1238,6 +1239,105 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  test(
+    'WIB date switching loads realistic yesterday today tomorrow responses',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      const yesterday = '2026-12-02';
+      const today = '2026-12-03';
+      const tomorrow = '2026-12-04';
+      final transport = _TestTransport((uri) {
+        final date = uri.queryParameters['dateFrom'];
+        final responseDate = switch (date) {
+          yesterday => '2026-12-02T07:00:00Z',
+          today => '2026-12-03T07:00:00Z',
+          tomorrow => '2026-12-04T07:00:00Z',
+          _ => null,
+        };
+        if (responseDate == null) {
+          return const ApiResponse(200, '{"matches":[]}');
+        }
+        return ApiResponse(
+          200,
+          jsonEncode({
+            'matches': [
+              {
+                'id': date.hashCode,
+                'utcDate': responseDate,
+                'status': 'SCHEDULED',
+                'competition': {'code': 'PL', 'name': 'Premier League'},
+                'homeTeam': {'name': 'Arsenal'},
+                'awayTeam': {'name': 'Chelsea'},
+              },
+            ],
+          }),
+        );
+      });
+      final api = FootballApi(token: 'test-token', transport: transport);
+
+      final yesterdayDate = DateTime(2026, 12, 2);
+      final todayDate = DateTime(2026, 12, 3);
+      final tomorrowDate = DateTime(2026, 12, 4);
+
+      final yesterdayGroups = await api.matchesForCompetitions([
+        'PL',
+      ], date: yesterdayDate);
+      final todayGroups = await api.matchesForCompetitions([
+        'PL',
+      ], date: todayDate);
+      final tomorrowGroups = await api.matchesForCompetitions([
+        'PL',
+      ], date: tomorrowDate);
+      await api.matchesForCompetitions(['PL'], date: tomorrowDate);
+
+      expect(
+        yesterdayGroups.single.matches,
+        isNotEmpty,
+        reason: 'yesterday response must be parsed and retained',
+      );
+      expect(todayGroups.single.matches, isNotEmpty);
+      expect(tomorrowGroups.single.matches, isNotEmpty);
+      expect(
+        transport.requestUris
+            .where((uri) => uri.path.endsWith('/matches'))
+            .map((uri) => uri.queryParameters['dateFrom'])
+            .toSet(),
+        {yesterday, today, tomorrow},
+      );
+      expect(
+        transport.requestUris
+            .where((uri) => uri.path.endsWith('/matches'))
+            .length,
+        3,
+        reason: 'tomorrow repeated rebuild request must reuse cache',
+      );
+    },
+  );
+
+  test(
+    'WIB boundaries convert UTC midnight and range boundaries correctly',
+    () {
+      expect(
+        TouchlineTime.jakartaDate(DateTime.utc(2026, 12, 2, 17, 0)),
+        DateTime.utc(2026, 12, 3, 0, 0),
+      );
+      expect(
+        TouchlineTime.isCalendarDate(
+          DateTime.utc(2026, 12, 2, 16, 59),
+          DateTime(2026, 12, 2),
+        ),
+        isTrue,
+      );
+      expect(
+        TouchlineTime.isCalendarDate(
+          DateTime.utc(2026, 12, 2, 17, 0),
+          DateTime(2026, 12, 3),
+        ),
+        isTrue,
+      );
+    },
+  );
 
   testWidgets('TeamLogo falls back when its image cannot decode', (
     tester,

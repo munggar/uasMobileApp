@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'core/config/competitions.dart';
 import 'core/config/ball.dart';
 import 'core/config/touchline_theme.dart';
+import 'core/time/touchline_time.dart';
 import 'data/models/football.dart';
 import 'data/models/competition_matches.dart';
 import 'data/services/football_api.dart';
@@ -141,7 +142,7 @@ class _ShellState extends State<Shell> {
   int matchCompetition = 0, matchFilter = 3;
   late final api = FootballApi();
   late final favorites = FavoriteStore(LocalStore())..load();
-  DateTime date = DateTime.now();
+  DateTime date = TouchlineTime.selectedDate(TouchlineTime.jakartaNow());
   @override
   Widget build(BuildContext context) {
     final selectedCompetition = competitions[selected == 0 ? 0 : selected - 1];
@@ -178,12 +179,12 @@ class _ShellState extends State<Shell> {
           ),
         ),
         date: date,
-        onDate: (d) => setState(() => date = d),
+        onDate: (d) => setState(() => date = TouchlineTime.calendarDate(d)),
       ),
       MatchPage(
         api: api,
         date: date,
-        onDate: (d) => setState(() => date = d),
+        onDate: (d) => setState(() => date = TouchlineTime.calendarDate(d)),
         selectedCompetition: matchCompetition,
         onCompetition: (i) => setState(() => matchCompetition = i),
         filter: matchFilter,
@@ -1680,11 +1681,14 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
   Timer? _refreshTimer;
   bool _appResumed = true;
   bool _refreshing = false;
+  late Future<List<CompetitionMatches>> _matchesFuture;
+  int _requestVersion = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _matchesFuture = _loadMatches();
     _scheduleAutoRefresh();
   }
 
@@ -1693,7 +1697,9 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.api != widget.api ||
         oldWidget.date != widget.date ||
-        oldWidget.filter != widget.filter) {
+        oldWidget.filter != widget.filter ||
+        oldWidget.selectedCompetition != widget.selectedCompetition) {
+      _reloadMatches();
       _scheduleAutoRefresh();
     }
   }
@@ -1733,6 +1739,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
         dateFrom: _range?.start,
         dateTo: _range?.end,
       );
+      if (mounted) _reloadMatches();
     } finally {
       _refreshing = false;
       if (mounted) setState(() {});
@@ -1749,13 +1756,40 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
   List<String> get _codes => widget.selectedCompetition == 0
       ? competitions.map((item) => item.code).toList()
       : [competitions[widget.selectedCompetition - 1].code];
-  Future<List<CompetitionMatches>> _loadMatches() =>
-      widget.api.matchesForCompetitions(
-        _codes,
-        date: widget.date,
-        dateFrom: _range?.start,
-        dateTo: _range?.end,
-      );
+
+  void _reloadMatches() {
+    final version = ++_requestVersion;
+    final request = widget.api.matchesForCompetitions(
+      _codes,
+      date: widget.date,
+      dateFrom: _range?.start,
+      dateTo: _range?.end,
+    );
+    setState(() {
+      _matchesFuture = request.then((groups) {
+        if (!mounted || version != _requestVersion) {
+          return const <CompetitionMatches>[];
+        }
+        return groups;
+      });
+    });
+  }
+
+  Future<List<CompetitionMatches>> _loadMatches() {
+    final version = ++_requestVersion;
+    final request = widget.api.matchesForCompetitions(
+      _codes,
+      date: widget.date,
+      dateFrom: _range?.start,
+      dateTo: _range?.end,
+    );
+    return request.then((groups) {
+      if (!mounted || version != _requestVersion) {
+        return const <CompetitionMatches>[];
+      }
+      return groups;
+    });
+  }
 
   Future<void> _chooseRange() async {
     final now = DateTime.now();
@@ -1767,7 +1801,21 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
     );
     if (selected != null && mounted) {
       setState(() => _range = selected);
+      _reloadMatches();
       _scheduleAutoRefresh();
+    }
+  }
+
+  Future<void> _chooseDate() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: widget.date,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (selected != null && mounted) {
+      setState(() => _range = null);
+      widget.onDate(DateTime(selected.year, selected.month, selected.day));
     }
   }
 
@@ -1799,12 +1847,48 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
           ),
         ],
       ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            TextButton(
+              onPressed: () =>
+                  widget.onDate(widget.date.subtract(const Duration(days: 1))),
+              child: const Text('Kemarin'),
+            ),
+            TextButton(
+              onPressed: () => widget.onDate(
+                TouchlineTime.selectedDate(TouchlineTime.jakartaNow()),
+              ),
+              child: const Text('Hari Ini'),
+            ),
+            Expanded(
+              child: Text(
+                '${widget.date.day.toString().padLeft(2, '0')} '
+                '${['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][widget.date.month - 1]} ${widget.date.year}',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            TextButton(
+              onPressed: _chooseDate,
+              child: const Text('Pilih tanggal'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  widget.onDate(widget.date.add(const Duration(days: 1))),
+              child: const Text('Besok'),
+            ),
+          ],
+        ),
+      ),
       if (_range != null)
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             onPressed: () {
               setState(() => _range = null);
+              _reloadMatches();
               _scheduleAutoRefresh();
             },
             icon: const Icon(Icons.close, size: 16),
@@ -1819,8 +1903,12 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
           scrollDirection: Axis.horizontal,
           itemCount: 7,
           itemBuilder: (c, i) {
-            final today = DateTime.now();
-            final d = DateTime(today.year, today.month, today.day + i - 2);
+            final offset = i - 3;
+            final d = DateTime(
+              widget.date.year,
+              widget.date.month,
+              widget.date.day + offset,
+            );
             final selected =
                 _range == null &&
                 d.year == widget.date.year &&
@@ -1847,7 +1935,13 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
                     widget.onDate(d);
                   },
                   child: Text(
-                    i == 2 ? 'HARI INI' : '${d.day}/${d.month}',
+                    selected
+                        ? 'TERPILIH'
+                        : offset == -1
+                        ? 'KEMARIN'
+                        : offset == 1
+                        ? 'BESOK'
+                        : '${d.day}/${d.month}',
                     style: TextStyle(
                       color: selected ? Ball.lime : null,
                       fontWeight: selected ? FontWeight.bold : null,
@@ -1909,7 +2003,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
       ),
       Expanded(
         child: FutureBuilder<List<CompetitionMatches>>(
-          future: widget.api.hasApiKey ? _loadMatches() : null,
+          future: widget.api.hasApiKey ? _matchesFuture : null,
           builder: (c, s) {
             if (!widget.api.hasApiKey) {
               return Center(child: _error(c, widget.api.missingApiKeyFailure));

@@ -1,5 +1,6 @@
 import 'api_failure.dart';
 import 'football.dart';
+import '../../core/time/touchline_time.dart';
 
 class CompetitionMatches {
   const CompetitionMatches(this.code, this.matches, {this.error});
@@ -36,7 +37,7 @@ List<VisibleMatchGroup> filterAndGroupMatches(
   for (final group in groups) {
     if (selectedCode != null && selectedCode != group.code) continue;
     final matches = group.matches.where((match) {
-      final local = match.utcDate.toLocal();
+      final local = TouchlineTime.jakartaDate(match.utcDate);
       final sameDay = dateFrom == null && dateTo == null
           ? local.year == day.year &&
                 local.month == day.month &&

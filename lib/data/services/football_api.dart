@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../core/config/competitions.dart';
+import '../../core/time/touchline_time.dart';
 import '../models/football.dart';
 import '../models/api_failure.dart';
 import '../models/competition_matches.dart';
@@ -139,15 +140,9 @@ class FootballApi {
   }) => _matchesRangePath(code, from, to, season: season);
 
   String _matchesPath(String code, DateTime date, {int? season}) {
-    final localStart = DateTime(date.year, date.month, date.day);
-    final utcStartDate = localStart.toUtc();
-    final utcEndDate = DateTime(
-      date.year,
-      date.month,
-      date.day + 1,
-    ).subtract(const Duration(microseconds: 1)).toUtc();
-    final from = utcStartDate.toIso8601String().substring(0, 10);
-    final to = utcEndDate.toIso8601String().substring(0, 10);
+    final selected = TouchlineTime.calendarDate(date);
+    final from = TouchlineTime.datePart(selected);
+    final to = TouchlineTime.datePart(selected);
     final seasonQuery = season == null ? '' : '&season=$season';
     return 'competitions/$code/matches?dateFrom=$from&dateTo=$to$seasonQuery';
   }
@@ -158,12 +153,8 @@ class FootballApi {
     DateTime to, {
     int? season,
   }) {
-    final start = DateTime(from.year, from.month, from.day).toUtc();
-    final end = DateTime(
-      to.year,
-      to.month,
-      to.day + 1,
-    ).subtract(const Duration(microseconds: 1)).toUtc();
+    final start = TouchlineTime.calendarDate(from);
+    final end = TouchlineTime.calendarDate(to);
     return 'competitions/$code/matches?dateFrom=${_datePart(start)}&dateTo=${_datePart(end)}${season == null ? '' : '&season=$season'}';
   }
 
@@ -172,17 +163,12 @@ class FootballApi {
     DateTime from,
     DateTime to,
   ) {
-    final localStart = DateTime(from.year, from.month, from.day);
-    final utcStart = localStart.toUtc();
-    final utcEnd = DateTime(
-      to.year,
-      to.month,
-      to.day + 1,
-    ).subtract(const Duration(microseconds: 1)).toUtc();
+    final localStart = TouchlineTime.calendarDate(from);
+    final localEnd = TouchlineTime.calendarDate(to);
     final params = <String, String>{
       'competitions': codes.join(','),
-      'dateFrom': _datePart(utcStart),
-      'dateTo': _datePart(utcEnd),
+      'dateFrom': _datePart(localStart),
+      'dateTo': _datePart(localEnd),
     };
     return 'matches?${Uri(queryParameters: params).query}';
   }
@@ -236,6 +222,9 @@ class FootballApi {
         DateTime.now().difference(cached.saved) <
             _effectiveTtl(path, cached.value, ttl)) {
       _cachedKeys.add(path);
+      if (kDebugMode) {
+        debugPrint('TOUCHLINE_DATA provider=football-data cache=hit key=$path');
+      }
       return Future<Object>.value(cached.value);
     }
     final existing = _pending[path];
@@ -344,6 +333,11 @@ class FootballApi {
         final response = await _request(path);
         final body = response.body;
         _recordQuotaHeaders(response);
+        if (kDebugMode) {
+          debugPrint(
+            'TOUCHLINE_DATA provider=football-data status=${response.statusCode} key=$path',
+          );
+        }
         if (response.statusCode == 429) {
           throw const ApiFailure(
             'Terlalu banyak permintaan. Data API dibatasi, coba lagi nanti.',
@@ -519,6 +513,9 @@ class FootballApi {
     if (!refresh &&
         cached != null &&
         DateTime.now().difference(cached.saved) < const Duration(minutes: 1)) {
+      if (kDebugMode) {
+        debugPrint('TOUCHLINE_DATA provider=$provider cache=hit key=$key');
+      }
       return cached.value;
     }
     final pending = _additionalPending[key];
@@ -556,6 +553,11 @@ class FootballApi {
           .get(uri, headers)
           .timeout(const Duration(seconds: 15));
       _recordAdditionalQuota(provider, response);
+      if (kDebugMode) {
+        debugPrint(
+          'TOUCHLINE_DATA provider=$provider status=${response.statusCode} key=$key',
+        );
+      }
       if (response.statusCode == 429) {
         throw const ApiFailure(
           'Kuota API pertandingan tambahan habis. Coba lagi nanti.',
@@ -761,9 +763,11 @@ class FootballApi {
   }
 
   bool _withinLocalRange(Match match, DateTime from, DateTime to) {
-    final local = match.utcDate.toLocal();
-    final start = DateTime(from.year, from.month, from.day);
-    final end = DateTime(to.year, to.month, to.day + 1);
+    final local = TouchlineTime.calendarDate(
+      TouchlineTime.jakartaDate(match.utcDate),
+    );
+    final start = TouchlineTime.calendarDate(from);
+    final end = TouchlineTime.calendarDate(to).add(const Duration(days: 1));
     return !local.isBefore(start) && local.isBefore(end);
   }
 
@@ -834,7 +838,7 @@ class FootballApi {
         .whereType<Map<String, dynamic>>()
         .map(Match.fromJson)
         .where((match) {
-          final local = match.utcDate.toLocal();
+          final local = TouchlineTime.jakartaDate(match.utcDate);
           return local.year == localDay.year &&
               local.month == localDay.month &&
               local.day == localDay.day;
@@ -1060,7 +1064,7 @@ class FootballApi {
                 .whereType<Map<String, dynamic>>()
                 .map(Match.fromJson)
                 .where((match) {
-                  final local = match.utcDate.toLocal();
+                  final local = TouchlineTime.jakartaDate(match.utcDate);
                   return !local.isBefore(localStart) &&
                       local.isBefore(localEnd);
                 })
@@ -1314,7 +1318,9 @@ class FootballApi {
       return primary;
     }
 
-    final localDate = primary.utcDate.toLocal();
+    final localDate = TouchlineTime.calendarDate(
+      TouchlineTime.jakartaDate(primary.utcDate),
+    );
     final additional = await _additionalFixtures(
       localDate,
       localDate,
