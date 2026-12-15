@@ -9,3 +9,4 @@ Status: **PASS**
 - Local `flutter analyze`: PASS at baseline.
 - Latest GitHub Actions run `49474693270`: Analyze step failed and Tests were skipped.
 - Run metadata was retrieved; restricted log download prevented access to the analyzer log detail.
+- CI follow-up run `49478152896` passed after Flutter 3.47.5 was pinned and analyzer output artifact capture was added.
