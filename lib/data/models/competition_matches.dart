@@ -3,10 +3,16 @@ import 'football.dart';
 import '../../core/time/touchline_time.dart';
 
 class CompetitionMatches {
-  const CompetitionMatches(this.code, this.matches, {this.error});
+  const CompetitionMatches(
+    this.code,
+    this.matches, {
+    this.error,
+    this.isLoading = false,
+  });
   final String code;
   final List<Match> matches;
   final ApiFailure? error;
+  final bool isLoading;
 }
 
 enum MatchStatusFilter { upcoming, live, finished, all }

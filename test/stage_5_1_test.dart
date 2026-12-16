@@ -932,6 +932,93 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Home shows upcoming API matches when today has no fixtures', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final transport = _TestTransport((uri) {
+      if (uri.path == '/v4/matches') {
+        if (uri.queryParameters['dateTo'] == '2026-12-07') {
+          return const ApiResponse(
+            200,
+            '{"matches":[{"id":9001,"utcDate":"2026-12-04T12:00:00Z","status":"SCHEDULED","competition":{"code":"PL","name":"Premier League"},"homeTeam":{"name":"Arsenal FC"},"awayTeam":{"name":"Chelsea FC"}}]}',
+          );
+        }
+        return const ApiResponse(200, '{"matches":[]}');
+      }
+      if (uri.path.endsWith('/standings')) {
+        return const ApiResponse(
+          200,
+          '{"standings":[{"type":"TOTAL","group":"LEAGUE_PHASE","table":[{"position":1,"team":{"name":"Team One"},"playedGames":1,"won":1,"draw":0,"lost":0,"goalsFor":2,"goalsAgainst":0,"points":3},{"position":2,"team":{"name":"Team Two"},"playedGames":1,"won":1,"draw":0,"lost":0,"goalsFor":2,"goalsAgainst":0,"points":3},{"position":3,"team":{"name":"Team Three"},"playedGames":1,"won":1,"draw":0,"lost":0,"goalsFor":2,"goalsAgainst":0,"points":3},{"position":4,"team":{"name":"Team Four"},"playedGames":1,"won":1,"draw":0,"lost":0,"goalsFor":2,"goalsAgainst":0,"points":3},{"position":5,"team":{"name":"Team Five"},"playedGames":1,"won":1,"draw":0,"lost":0,"goalsFor":2,"goalsAgainst":0,"points":3}]}]}',
+        );
+      }
+      return const ApiResponse(404, '{}');
+    });
+    DateTime? openedDate;
+    int? openedTab;
+    final api = FootballApi(
+      token: 'test-token',
+      transport: transport,
+      requestLimitPerMinute: 100,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomePage(
+            api: api,
+            favorites: FavoriteStore(LocalStore()),
+            competition: competitions.first,
+            selectedOption: 0,
+            onCompetition: (_) {},
+            onOpen: (tab) => openedTab = tab,
+            date: DateTime(2026, 12, 3),
+            onDate: (date) => openedDate = date,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Laga 5 hari mendatang'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Laga 5 hari mendatang'), findsOneWidget);
+    expect(find.text('Arsenal FC'), findsAtLeastNWidgets(1));
+    expect(find.text('Chelsea FC'), findsAtLeastNWidgets(1));
+    final matchRequests = transport.requestUris
+        .where((uri) => uri.path == '/v4/matches')
+        .toList();
+    expect(matchRequests, hasLength(2));
+    expect(
+      matchRequests.map((uri) => uri.queryParameters['dateTo']),
+      containsAll(['2026-12-03', '2026-12-07']),
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('Buka jadwal'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Buka jadwal'));
+    await tester.pumpAndSettle();
+    expect(openedDate, DateTime(2026, 12, 4));
+    expect(openedTab, 1);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('home-standings-WC')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Lihat tabel lengkap'), findsAtLeastNWidgets(1));
+    expect(find.text('Team Five'), findsAtLeastNWidgets(1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Match Center renders all leagues and requested status filters', (
     tester,
   ) async {

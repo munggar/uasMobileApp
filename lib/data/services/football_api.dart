@@ -800,10 +800,19 @@ class FootballApi {
         }
       }),
     );
-    ApiFailure? error;
-    for (final result in settled) {
-      error ??= result.error;
-    }
+    final failures = settled
+        .map((result) => result.error)
+        .whereType<ApiFailure>()
+        .toList();
+    final allSourcesFailed = failures.length == settled.length;
+    final error = !allSourcesFailed || failures.isEmpty
+        ? null
+        : failures.length == 1
+        ? failures.single
+        : ApiFailure(
+            failures.map((failure) => failure.message).toSet().join(' · '),
+            kind: failures.first.kind,
+          );
     return (
       matches: settled.expand((result) => result.matches).toList(),
       error: error,
@@ -982,6 +991,55 @@ class FootballApi {
           : _seasonPath('competitions/$code/standings', season),
       const Duration(minutes: 45),
     ) as Map<String, dynamic>;
+    return _parseStandings(data);
+  }
+
+  /// Returns an expired standings snapshot immediately and refreshes it in the
+  /// background. [onFreshData] fires only after a successful fresh response.
+  /// The regular [standings] method remains network-first after TTL expiry.
+  Future<List<Standing>> standingsForHome(
+    String code, {
+    VoidCallback? onFreshData,
+  }) async {
+    if (competitionForCode(code).providerOnly ||
+        !competitionForCode(code).standingsSupported) {
+      return standings(code);
+    }
+    const ttl = Duration(minutes: 45);
+    final key = standingsKey(code);
+    final memory = _cache[key];
+    final local = memory == null ? await _storage.readCache(key) : null;
+    final savedAt = memory?.saved ?? local?.savedAt;
+    final cachedData = memory?.value ?? local?.data;
+    if (savedAt == null ||
+        cachedData is! Map<String, dynamic> ||
+        DateTime.now().difference(savedAt) < ttl) {
+      return standings(code);
+    }
+
+    _cache[key] = (saved: savedAt, value: cachedData);
+    _savedAt[key] = savedAt;
+    _cachedKeys.add(key);
+    _staleKeys.add(key);
+    final existing = _pending[key];
+    final refresh = existing ?? _load(key, ttl);
+    if (existing == null) _pending[key] = refresh;
+    unawaited(
+      refresh
+          .then<void>((_) {
+            if (snapshotFor(key)?.stale != true) onFreshData?.call();
+          })
+          .catchError((Object _) {})
+          .whenComplete(() {
+            if (existing == null && identical(_pending[key], refresh)) {
+              _pending.remove(key);
+            }
+          }),
+    );
+    return _parseStandings(cachedData);
+  }
+
+  List<Standing> _parseStandings(Map<String, dynamic> data) {
     final lists = (data['standings'] as List<dynamic>?) ?? [];
     final containers = lists.whereType<Map<String, dynamic>>().toList();
     final totals = containers.where((item) => item['type'] == 'TOTAL').toList();
@@ -1060,6 +1118,8 @@ class FootballApi {
     DateTime? date,
     DateTime? dateFrom,
     DateTime? dateTo,
+    void Function(List<CompetitionMatches> groups)? onPrimaryReady,
+    void Function(List<CompetitionMatches> groups)? onAdditionalReady,
   }) async {
     final uniqueCodes = codes.toSet().toList();
     if (uniqueCodes.isEmpty) return const [];
@@ -1152,47 +1212,89 @@ class FootballApi {
       }
     }
 
-    final additional = await additionalFuture;
-    final matchesByCode = <String, List<Match>>{
-      for (final code in uniqueCodes) code: groups[code]!.matches.toList(),
-    };
-    for (final code in apiCodes) {
-      matchesByCode[code] = matchesByCode[code]!.map((match) {
-        var merged = match;
-        for (final candidate in additional.matches) {
-          if (_sameFixture(match, candidate)) {
-            merged = _enrichMatch(merged, candidate);
-          }
-        }
-        return merged;
-      }).toList();
-    }
-    if (matchesByCode.containsKey('ID1')) {
-      final availableLiga1 =
-          additional.matches
-              .where((match) => match.competitionCode == 'ID1')
-              .toList()
-            ..sort((a, b) => a.utcDate.compareTo(b.utcDate));
-      for (final match in availableLiga1) {
-        if (!matchesByCode['ID1']!.any((item) => _sameFixture(item, match))) {
-          matchesByCode['ID1']!.add(match);
-        }
-      }
-    }
-
-    return uniqueCodes.map((code) {
-      final error =
-          groups[code]!.error ??
-          (code == 'ID1' && noProviderKey
-              ? const ApiFailure(
+    // Let screens render Football-Data.org's primary result before slower,
+    // optional provider requests finish. The returned Future still resolves
+    // with fully merged Liga 1 fixtures and cross-provider enrichment.
+    if (onPrimaryReady != null) {
+      onPrimaryReady(
+        List<CompetitionMatches>.unmodifiable(
+          uniqueCodes.map((code) {
+            if (code == 'ID1' && !noProviderKey) {
+              return CompetitionMatches(code, const [], isLoading: true);
+            }
+            if (code == 'ID1' && noProviderKey) {
+              return CompetitionMatches(
+                code,
+                const [],
+                error: const ApiFailure(
                   'Liga 1 memerlukan API_FOOTBALL_API_KEY atau SPORTMONKS_API_KEY.',
                   kind: ApiFailureKind.configuration,
-                )
-              : code == 'ID1' && matchesByCode[code]!.isEmpty
-              ? additional.error
-              : null);
-      return CompetitionMatches(code, matchesByCode[code]!, error: error);
-    }).toList();
+                ),
+              );
+            }
+            return groups[code]!;
+          }),
+        ),
+      );
+    }
+
+    Future<List<CompetitionMatches>> finishWithAdditional() async {
+      final additional = await additionalFuture;
+      final matchesByCode = <String, List<Match>>{
+        for (final code in uniqueCodes) code: groups[code]!.matches.toList(),
+      };
+      for (final code in apiCodes) {
+        matchesByCode[code] = matchesByCode[code]!.map((match) {
+          var merged = match;
+          for (final candidate in additional.matches) {
+            if (_sameFixture(match, candidate)) {
+              merged = _enrichMatch(merged, candidate);
+            }
+          }
+          return merged;
+        }).toList();
+      }
+      if (matchesByCode.containsKey('ID1')) {
+        final availableLiga1 =
+            additional.matches
+                .where((match) => match.competitionCode == 'ID1')
+                .toList()
+              ..sort((a, b) => a.utcDate.compareTo(b.utcDate));
+        for (final match in availableLiga1) {
+          if (!matchesByCode['ID1']!.any((item) => _sameFixture(item, match))) {
+            matchesByCode['ID1']!.add(match);
+          }
+        }
+      }
+
+      return uniqueCodes.map((code) {
+        final error =
+            groups[code]!.error ??
+            (code == 'ID1' && noProviderKey
+                ? const ApiFailure(
+                    'Liga 1 memerlukan API_FOOTBALL_API_KEY atau SPORTMONKS_API_KEY.',
+                    kind: ApiFailureKind.configuration,
+                  )
+                : code == 'ID1' && matchesByCode[code]!.isEmpty
+                ? additional.error
+                : null);
+        return CompetitionMatches(code, matchesByCode[code]!, error: error);
+      }).toList();
+    }
+
+    if (onAdditionalReady != null && !noProviderKey) {
+      final fullResult = finishWithAdditional();
+      unawaited(
+        fullResult.then<void>(onAdditionalReady).catchError((Object _) {}),
+      );
+      return uniqueCodes.map((code) {
+        if (code == 'ID1') {
+          return CompetitionMatches(code, const [], isLoading: true);
+        }
+        return groups[code]!;
+      }).toList();
+    }
+    return finishWithAdditional();
   }
 
   bool _sameFixture(Match a, Match b) {
