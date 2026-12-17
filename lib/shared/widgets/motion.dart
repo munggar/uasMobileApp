@@ -36,21 +36,32 @@ abstract final class AppMotion {
           begin: offset,
           end: Offset.zero,
         ).animate(curved),
-        child: child,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: .985, end: 1).animate(curved),
+          child: child,
+        ),
       ),
     );
   }
 }
 
 class TouchlinePageRoute<T> extends PageRouteBuilder<T> {
-  TouchlinePageRoute({required WidgetBuilder builder})
+  TouchlinePageRoute({
+    required WidgetBuilder builder,
+    bool reduceMotion = false,
+  })
     : super(
         pageBuilder: (context, animation, secondaryAnimation) =>
             builder(context),
-        transitionDuration: AppMotion.routeEnter,
-        reverseTransitionDuration: AppMotion.routeExit,
-        transitionsBuilder: (context, animation, _, child) =>
-            AppMotion.fadeSlide(context, animation, child),
+        transitionDuration: reduceMotion
+            ? Duration.zero
+            : AppMotion.routeEnter,
+        reverseTransitionDuration: reduceMotion
+            ? Duration.zero
+            : AppMotion.routeExit,
+        transitionsBuilder: (context, animation, _, child) => reduceMotion
+            ? child
+            : AppMotion.fadeSlide(context, animation, child),
       );
 }
 

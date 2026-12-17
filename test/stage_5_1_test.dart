@@ -160,23 +160,25 @@ void main() {
   test(
     'competition options put Semua first and use complete display names',
     () {
-      expect(competitionOptions.map((item) => item.name), [
+      expect(competitionOptions.map((item) => item.displayName), [
         'Semua',
-        'FIFA World Cup',
-        'UEFA Champions League',
-        'Bundesliga',
-        'Eredivisie',
-        'Campeonato Brasileiro Série A',
-        'La Liga',
-        'Ligue 1',
-        'EFL Championship',
-        'Primeira Liga',
-        'UEFA European Championship',
-        'Serie A',
-        'Premier League',
+        'FIFA World Cup · Dunia',
+        'UEFA Champions League · Eropa',
+        'Bundesliga · Jerman',
+        'Eredivisie · Belanda',
+        'Campeonato Brasileiro Série A · Brasil',
+        'La Liga · Spanyol',
+        'Ligue 1 · Prancis',
+        'EFL Championship · Inggris',
+        'Primeira Liga · Portugal',
+        'UEFA European Championship · Eropa',
+        'Serie A · Italia',
+        'Premier League · Inggris',
         'Liga 1 Indonesia',
       ]);
-      expect(competitionDisplayName('CL'), 'UEFA Champions League');
+      expect(competitionDisplayName('CL'), 'UEFA Champions League · Eropa');
+      expect(competitionDisplayName('PL'), 'Premier League · Inggris');
+      expect(competitionDisplayName('ID1'), 'Liga 1 Indonesia');
     },
   );
 
@@ -922,13 +924,15 @@ void main() {
       ),
     );
     expect(find.text('Semua'), findsOneWidget);
-    expect(find.text('FIFA World Cup'), findsOneWidget);
+    expect(find.text('FIFA World Cup · Dunia'), findsOneWidget);
+    expect(find.textContaining('Data diperbarui'), findsNothing);
+    expect(find.textContaining('Cache Lokal'), findsNothing);
     final competitionFilter = find.byKey(
       const ValueKey('home-competition-filter'),
     );
     await tester.drag(competitionFilter, const Offset(-5000, 0));
     await tester.pumpAndSettle();
-    expect(find.text('Premier League'), findsOneWidget);
+    expect(find.text('Premier League · Inggris'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1041,18 +1045,18 @@ void main() {
     expect(find.text('Akan datang'), findsOneWidget);
     expect(find.text('Langsung'), findsOneWidget);
     expect(find.text('Selesai'), findsOneWidget);
-    expect(find.text('FIFA World Cup'), findsOneWidget);
+    expect(find.text('FIFA World Cup · Dunia'), findsOneWidget);
     final competitionFilter = find.byKey(
       const ValueKey('match-center-competition-filter'),
     );
     await tester.scrollUntilVisible(
-      find.text('Premier League'),
+      find.text('Premier League · Inggris'),
       250,
       scrollable: find
           .descendant(of: competitionFilter, matching: find.byType(Scrollable))
           .first,
     );
-    expect(find.text('Premier League'), findsOneWidget);
+    expect(find.text('Premier League · Inggris'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1226,7 +1230,7 @@ void main() {
     },
   );
 
-  testWidgets('club search labels stale fallback with its cache timestamp', (
+  testWidgets('club search labels stale fallback without a timestamp', (
     tester,
   ) async {
     final savedAt = DateTime.now().subtract(const Duration(days: 2));

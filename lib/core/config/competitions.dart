@@ -23,6 +23,11 @@ class Competition {
   final String emblemUrl;
   final bool standingsSupported;
   final bool providerOnly;
+
+  String get displayName =>
+      country.isEmpty || name.toLowerCase().endsWith(country.toLowerCase())
+      ? name
+      : '$name · $country';
 }
 
 const competitions = <Competition>[
@@ -31,7 +36,7 @@ const competitions = <Competition>[
     2000,
     'FIFA World Cup',
     'FIFA World Cup',
-    'DUNIA',
+    'Dunia',
     'WC',
     'https://crests.football-data.org/wm26.png',
   ),
@@ -40,7 +45,7 @@ const competitions = <Competition>[
     2001,
     'UEFA Champions League',
     'UEFA Champions League',
-    'EROPA',
+    'Eropa',
     'CL',
     'https://crests.football-data.org/CL.png',
   ),
@@ -49,7 +54,7 @@ const competitions = <Competition>[
     2002,
     'Bundesliga',
     'Bundesliga',
-    'JERMAN',
+    'Jerman',
     'BL',
     'https://crests.football-data.org/BL1.png',
   ),
@@ -58,7 +63,7 @@ const competitions = <Competition>[
     2003,
     'Eredivisie',
     'Eredivisie',
-    'BELANDA',
+    'Belanda',
     'ED',
     'https://crests.football-data.org/ED.png',
   ),
@@ -67,7 +72,7 @@ const competitions = <Competition>[
     2013,
     'Campeonato Brasileiro Série A',
     'Campeonato Brasileiro Série A',
-    'BRASIL',
+    'Brasil',
     'BSA',
     'https://crests.football-data.org/bsa.png',
   ),
@@ -76,7 +81,7 @@ const competitions = <Competition>[
     2014,
     'La Liga',
     'Primera Division',
-    'SPANYOL',
+    'Spanyol',
     'LL',
     'https://crests.football-data.org/laliga.png',
   ),
@@ -85,7 +90,7 @@ const competitions = <Competition>[
     2015,
     'Ligue 1',
     'Ligue 1',
-    'PRANCIS',
+    'Prancis',
     'L1',
     'https://crests.football-data.org/FL1.png',
   ),
@@ -94,7 +99,7 @@ const competitions = <Competition>[
     2016,
     'EFL Championship',
     'Championship',
-    'INGGRIS',
+    'Inggris',
     'ELC',
     'https://crests.football-data.org/ELC.png',
   ),
@@ -103,7 +108,7 @@ const competitions = <Competition>[
     2017,
     'Primeira Liga',
     'Primeira Liga',
-    'PORTUGAL',
+    'Portugal',
     'PPL',
     'https://crests.football-data.org/PPL.png',
   ),
@@ -112,7 +117,7 @@ const competitions = <Competition>[
     2018,
     'UEFA European Championship',
     'European Championship',
-    'EROPA',
+    'Eropa',
     'EC',
     'https://crests.football-data.org/ec.png',
     standingsSupported: false,
@@ -122,7 +127,7 @@ const competitions = <Competition>[
     2019,
     'Serie A',
     'Serie A',
-    'ITALIA',
+    'Italia',
     'SA',
     'https://crests.football-data.org/c111.png',
   ),
@@ -131,7 +136,7 @@ const competitions = <Competition>[
     2021,
     'Premier League',
     'Premier League',
-    'INGGRIS',
+    'Inggris',
     'PL',
     'https://crests.football-data.org/PL.png',
   ),
@@ -140,7 +145,7 @@ const competitions = <Competition>[
     0,
     'Liga 1 Indonesia',
     'Liga 1',
-    'INDONESIA',
+    'Indonesia',
     'ID1',
     '',
     standingsSupported: false,
@@ -158,7 +163,7 @@ Competition competitionForCode(String code) => competitions.firstWhere(
 
 String competitionDisplayName(String? code, [String? fallback]) {
   for (final competition in competitions) {
-    if (competition.code == code) return competition.name;
+    if (competition.code == code) return competition.displayName;
   }
   return fallback ?? 'Pertandingan';
 }

@@ -373,6 +373,7 @@ class _ShellState extends State<Shell> {
         onOpen: (i) => setState(() => tab = i),
         onSearch: () => Navigator.of(context).push<void>(
           TouchlinePageRoute<void>(
+            reduceMotion: AppMotion.reduced(context),
             builder: (_) => SearchPage(
               api: api,
               onOpenMatch: (id) => _openMatch(context, api, id),
@@ -421,6 +422,7 @@ class _ShellState extends State<Shell> {
         account: widget.account,
         onAccount: () => Navigator.of(context).push<void>(
           TouchlinePageRoute<void>(
+            reduceMotion: AppMotion.reduced(context),
             builder: (_) => AccountPage(account: widget.account),
           ),
         ),
@@ -847,7 +849,7 @@ class _HomePageState extends State<HomePage> {
                     final active = selectedOption == i;
                     return ChoiceChip(
                       label: Text(
-                        c.name,
+                        c.displayName,
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       avatar: c.code == 'ALL'
@@ -968,17 +970,6 @@ class _HomePageState extends State<HomePage> {
                         children: [
                           if (selectedOption == 0 && group.matches.isNotEmpty)
                             _competitionSectionHeader(config),
-                          _lastUpdated(
-                            context,
-                            api,
-                            _showingUpcomingMatches
-                                ? api.matchesRangeKey(
-                                    group.code,
-                                    date,
-                                    _upcomingMatchesEnd,
-                                  )
-                                : api.matchesKey(group.code, date: date),
-                          ),
                           if (group.error != null)
                             _partialFailure(group.error!, () async {
                               await api.refreshMatchesForCompetitions(
@@ -1084,7 +1075,7 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Data provided by football-data.org · Pembaruan dapat tertunda sesuai paket API.',
+                      'Data provided by football-data.org.',
                       style: TextStyle(
                         fontSize: 11,
                         color: TouchlineTheme.of(context).contentSecondary,
@@ -1156,41 +1147,6 @@ String _greeting() {
       : 'Selamat malam.';
 }
 
-Widget _lastUpdated(BuildContext context, FootballApi api, String key) {
-  final snapshot = api.snapshotFor(key);
-  if (snapshot == null) return const SizedBox.shrink();
-  final local = snapshot.updatedAt.toUtc().add(const Duration(hours: 7));
-  final time =
-      '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-  final tokens = TouchlineTheme.of(context);
-  final label = snapshot.stale
-      ? 'Cache Lokal · Data lama'
-      : snapshot.cached
-      ? 'Cache Lokal'
-      : 'Data diperbarui';
-  return Semantics(
-    label: '$label pukul $time',
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            snapshot.cached ? Icons.offline_bolt_outlined : Icons.sync,
-            size: 13,
-            color: tokens.contentSecondary,
-          ),
-          const SizedBox(width: 5),
-          Text(
-            '$label · $time',
-            style: TextStyle(fontSize: 11, color: tokens.contentSecondary),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 Widget _featuredEmpty(BuildContext context, AsyncSnapshot snapshot) {
   final tokens = TouchlineTheme.of(context);
   return Container(
@@ -1252,7 +1208,7 @@ Widget _competitionSectionHeader(Competition competition) => Builder(
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            competition.name,
+            competition.displayName,
             style: TextStyle(
               fontSize: 11,
               letterSpacing: 0,
@@ -1733,6 +1689,7 @@ class MatchRow extends StatelessWidget {
 Future<void> _openMatch(BuildContext context, FootballApi api, int id) =>
     Navigator.of(context).push(
       TouchlinePageRoute<void>(
+      reduceMotion: AppMotion.reduced(context),
         builder: (_) => MatchDetailPage(api: api, matchId: id),
       ),
     );
@@ -1743,6 +1700,7 @@ Future<void> _openMatchFixture(
   Match match,
 ) => Navigator.of(context).push(
   TouchlinePageRoute<void>(
+    reduceMotion: AppMotion.reduced(context),
     builder: (_) =>
         MatchDetailPage(api: api, matchId: match.id, fixture: match),
   ),
@@ -1972,17 +1930,6 @@ class _HomeStandingsCardState extends State<_HomeStandingsCard> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 5, 12, 0),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _lastUpdated(
-                                context,
-                                widget.api,
-                                widget.api.standingsKey(competition.code),
-                              ),
-                            ),
-                          ),
                           Expanded(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -2670,7 +2617,7 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
                       ),
                       const SizedBox(width: 5),
                     ],
-                    Text(competitionOptions[i].name),
+                    Text(competitionOptions[i].displayName),
                   ],
                 ),
                 selected: widget.selectedCompetition == i,
@@ -2736,20 +2683,6 @@ class _MatchPageState extends State<MatchPage> with WidgetsBindingObserver {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _competitionSectionHeader(config),
-                          _lastUpdated(
-                            c,
-                            widget.api,
-                            _range == null
-                                ? widget.api.matchesKey(
-                                    group.code,
-                                    date: widget.date,
-                                  )
-                                : widget.api.matchesRangeKey(
-                                    group.code,
-                                    _range!.start,
-                                    _range!.end,
-                                  ),
-                          ),
                           if (group.error != null)
                             _partialFailure(group.error!, () async {
                               await widget.api.refreshMatchesForCompetitions(
@@ -2833,12 +2766,6 @@ class _CompetitionPageState extends State<CompetitionPage> {
   int? _selectedSeason(FootballCompetition? metadata) =>
       _seasonYear ?? metadata?.currentSeason?.startYear;
 
-  String _freshnessKeyFor(int? season) => switch (section) {
-    0 => widget.api.standingsKey(widget.competition.code, season: season),
-    1 => widget.api.matchesKey(widget.competition.code, season: season),
-    2 => widget.api.teamsKey(widget.competition.code, season: season),
-    _ => widget.api.scorersKey(widget.competition.code, season: season),
-  };
   @override
   Widget build(BuildContext context) => FutureBuilder<FootballCompetition>(
     future: _metadataFuture,
@@ -2873,24 +2800,13 @@ class _CompetitionPageState extends State<CompetitionPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    widget.competition.name,
+                    widget.competition.displayName,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                 ),
               ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _lastUpdated(
-                context,
-                widget.api,
-                'competitions/${widget.competition.code}',
-              ),
             ),
           ),
           if (seasons.isNotEmpty)
@@ -3087,11 +3003,6 @@ class _CompetitionPageState extends State<CompetitionPage> {
                           }
                           return Column(
                             children: [
-                              _lastUpdated(
-                                c,
-                                widget.api,
-                                _freshnessKeyFor(season),
-                              ),
                               Expanded(child: _StandingsTable(items: s.data!)),
                             ],
                           );
@@ -3144,11 +3055,6 @@ class _CompetitionPageState extends State<CompetitionPage> {
                           }
                           return Column(
                             children: [
-                              _lastUpdated(
-                                c,
-                                widget.api,
-                                _freshnessKeyFor(season),
-                              ),
                               Expanded(
                                 child: s.data!.isEmpty
                                     ? const Center(
@@ -3208,11 +3114,6 @@ class _CompetitionPageState extends State<CompetitionPage> {
                           }
                           return Column(
                             children: [
-                              _lastUpdated(
-                                c,
-                                widget.api,
-                                _freshnessKeyFor(season),
-                              ),
                               Expanded(
                                 child: s.data!.isEmpty
                                     ? const Center(
@@ -3298,11 +3199,6 @@ class _CompetitionPageState extends State<CompetitionPage> {
                           }
                           return Column(
                             children: [
-                              _lastUpdated(
-                                c,
-                                widget.api,
-                                _freshnessKeyFor(season),
-                              ),
                               Expanded(
                                 child: s.data!.isEmpty
                                     ? const Center(
@@ -3673,7 +3569,6 @@ class _MatchDetailPageState extends State<MatchDetailPage>
             Text(
               '${jakarta.day.toString().padLeft(2, '0')}.${jakarta.month.toString().padLeft(2, '0')}.${jakarta.year} · ${jakarta.hour.toString().padLeft(2, '0')}:${jakarta.minute.toString().padLeft(2, '0')} WIB',
             ),
-            _lastUpdated(context, widget.api, 'matches/${widget.matchId}'),
             if (match.matchday != null)
               ListTile(
                 title: const Text('Pekan laga'),
@@ -3825,7 +3720,7 @@ class _FavoriteSummary extends StatelessWidget {
       final comps = competitions
           .where((item) => store.contains('competition:${item.code}'))
           .take(2)
-          .map((item) => item.name);
+          .map((item) => item.displayName);
       final clubs = store.teams
           .take(2)
           .map((team) => team.tla ?? team.shortName ?? team.name);
@@ -3923,7 +3818,7 @@ class FavoritesPage extends StatelessWidget {
                       color: tokens.accentSecondary,
                     ),
                   ),
-                  title: Text(item.name),
+                  title: Text(item.displayName),
                   trailing: IconButton(
                     onPressed: () => store.toggle('competition:${item.code}'),
                     icon: Icon(Icons.star, color: tokens.accent),
@@ -4010,12 +3905,6 @@ class FavoritesPage extends StatelessWidget {
                                 fontSize: 12,
                               ),
                             ),
-                          ),
-                        for (final group in state.data!)
-                          _lastUpdated(
-                            context,
-                            api,
-                            api.matchesKey(group.code, date: today),
                           ),
                         ...state.data!
                             .expand((group) => group.matches)
@@ -4129,7 +4018,7 @@ class SettingsPage extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           title: Text('Sumber data'),
           subtitle: Text(
-            'Data provided by football-data.org · Pembaruan tunduk pada paket API',
+            'Data provided by football-data.org, API-Football, dan SportMonks.',
           ),
         ),
         ListTile(

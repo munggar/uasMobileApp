@@ -156,7 +156,7 @@ class _SearchPageState extends State<SearchPage> {
                       .map(
                         (team) => _SearchResult(
                           title: team.name,
-                          subtitle: competition.name,
+                          subtitle: competition.displayName,
                           code: competition.code,
                           value: team,
                           snapshot: snapshot,
@@ -402,14 +402,13 @@ class _SearchPageState extends State<SearchPage> {
   ) {
     final value = result.value;
     final snapshot = result.snapshot;
-    final updateTime = snapshot?.updatedAt.toLocal();
     final freshness = snapshot == null
         ? null
-        : '${snapshot.stale
-              ? 'Cache Lokal · Data lama'
-              : snapshot.cached
-              ? 'Cache Lokal'
-              : 'Data API'} · ${updateTime!.hour.toString().padLeft(2, '0')}:${updateTime.minute.toString().padLeft(2, '0')}';
+        : snapshot.stale
+        ? 'Cache Lokal · Data lama'
+        : snapshot.cached
+        ? 'Cache Lokal'
+        : 'Data API';
     final subtitle = freshness == null
         ? result.subtitle
         : '${result.subtitle} · $freshness';

@@ -28,7 +28,7 @@ class CompetitionLogo extends StatelessWidget {
         frameBuilder: (context, child, frame, synchronous) =>
             synchronous || frame != null ? child : fallback,
         errorBuilder: (context, error, stackTrace) => fallback,
-        semanticLabel: '${competition.name} emblem',
+        semanticLabel: '${competition.displayName} emblem',
       ),
     );
   }
@@ -36,7 +36,7 @@ class CompetitionLogo extends StatelessWidget {
   Widget _fallback(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
-      label: 'Lambang ${competition.name} tidak tersedia',
+      label: 'Lambang ${competition.displayName} tidak tersedia',
       child: SizedBox.square(
         dimension: size,
         child: DecoratedBox(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/config/touchline_theme.dart';
 import 'motion.dart';
 
 enum FootballSkeletonType {
@@ -61,9 +62,9 @@ class _FootballSkeletonState extends State<FootballSkeleton>
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurface;
-    final base = color.withValues(alpha: .08);
-    final highlight = color.withValues(alpha: .18);
+    final tokens = TouchlineTheme.of(context);
+    final base = tokens.surfaceMuted;
+    final highlight = Color.lerp(base, tokens.surfaceRaised, .72)!;
     final content = Padding(
       padding: widget.padding,
       child: _layout(context, widget.type, widget.lines, base),
