@@ -1,12 +1,20 @@
-name: Flutter CI
+name: Flutter and Backend CI
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: touchline-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   flutter:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -24,5 +32,34 @@ jobs:
         with:
           name: analyze-output
           path: analyze-output.txt
+          if-no-files-found: ignore
       - name: Test
         run: flutter test
+  firebase-functions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - name: Install Functions dependencies
+        run: npm ci --prefix functions
+      - name: Validate Functions syntax
+        run: npm --prefix functions run lint
+      - name: Test Functions logic and proxy contracts
+        run: npm --prefix functions test
+  cloudflare-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate Worker syntax
+        run: node --check cloudflare/stats-worker/src/index.js && node --check cloudflare/stats-worker/src/dev_server.js
+      - name: Test Worker security and provider contracts
+        run: npm --prefix cloudflare/stats-worker test
