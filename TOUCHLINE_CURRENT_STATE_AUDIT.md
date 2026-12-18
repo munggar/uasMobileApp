@@ -1,35 +1,11 @@
-# TOUCHLINE - Current State Audit
+# TOUCHLINE Current State Audit — 2026-12-17
 
-Status: **PARTIAL**
+This report supersedes the earlier baseline audit. The active Flutter client now uses Football-Data.org API v4 as its only football data provider and contains 12 supported competition codes. Indonesia-specific competitions and the API-Football/SportMonks adapters have been removed from runtime code, local launch configuration, and current API documentation.
 
-## Baseline
+- Home, Match Center, standings, competition, teams, scorers, favorites, cache, authentication, theme, and navigation remain in the existing app.
+- Match Detail parses optional provider data for match state/minute, score, halftime, venue, attendance, timeline, statistics, formations, lineups, bench, coach, player profile, and head-to-head. Missing response fields are shown as unavailable.
+- Arena UI and client repositories use Firebase Authentication, Firestore, and callable Functions. Global leaderboard and server-awarded rewards require an actual Firebase project deployment.
+- A local Football-Data API key is present in the ignored config file, but credentials are never included in reports or source. Firebase client settings are not configured in the current environment, so live Firebase Arena is blocked pending setup.
+- Android device/emulator visual testing remains unavailable in the current environment; Flutter widget tests can run without one.
 
-- Branch: `feature/touchline-p0-refinement`
-- Flutter dependencies restored successfully.
-- `flutter analyze`: no issues at baseline.
-- `flutter test`: 53 tests passed at baseline.
-- Available runtime targets: Windows desktop, Chrome, and Edge.
-- Android/iOS physical-device QA: NOT VERIFIED.
-
-## Architecture
-
-- Existing application remains centered in `lib/main.dart`.
-- API orchestration is primarily implemented in `lib/data/services/football_api.dart`.
-- Football-Data.org, API-Football, and SportMonks adapters are implemented.
-- Liga 1 Indonesia is registered as competition `ID1` with `providerOnly: true`.
-- Shared preferences provide local persistence and cache storage.
-- Firebase authentication and guest mode are represented, with configuration-dependent behavior.
-
-## P0 Findings
-
-1. Liga 1 competition detail previously could trigger unsupported Football-Data.org resource paths.
-2. Liga 1 schedule now uses API-Football or SportMonks date-range fixtures instead of season-wide Football-Data.org calls.
-3. Standings, teams, and scorers remain unavailable for Liga 1 and are hidden in the Competition Explorer.
-4. Provider requests require independent quota and deduplication management.
-5. Provider-specific errors must not be attached to unrelated competition groups.
-
-## Verification Limitations
-
-- Live provider credentials were not assumed or fabricated.
-- No production backend deployment infrastructure was identified during baseline inspection.
-- Web and device visual verification remain dependent on runtime availability.
+Run status is maintained in `docs/TOUCHLINE_FINAL_REDESIGN_REPORT.md` and `docs/TOUCHLINE_REGRESSION_TEST_REPORT.md`; only commands executed for this revision are marked PASS there.

@@ -1,5 +1,7 @@
 # TOUCHLINE — Flutter Web API Diagnostics
 
+> Superseded on 18 December 2026: provider requests now use Firebase callable `footballDataProxy`; do not follow the historical Dart-define instructions below for provider keys. Use [LOCAL_API_KEY_SETUP.md](LOCAL_API_KEY_SETUP.md) for current setup.
+
 ## Diagnosis
 
 - The project does **not** use Dio. `pubspec.yaml` and `pubspec.lock` contain no Dio dependency, adapter, default-header configuration, or interceptor. Web requests use `window.fetch` through `package:web`.
@@ -37,6 +39,6 @@ notepad api_keys.local.json
 .\run_touchline_web.ps1
 ```
 
-The local file must contain the exact key `FOOTBALL_DATA_API_KEY` with the API key as its JSON string value. `.gitignore` excludes `api_keys.local.json`; verify it remains untracked before committing. When a SportMonks token is configured, the script starts its local proxy and Flutter Web on port 80. Stop it from its Flutter terminal with `q` or `Ctrl+C` before starting another one. A non-default port or `127.0.0.1` hostname will not match the observed allow-origin.
+The local file must contain the exact key `FOOTBALL_DATA_API_KEY` with the API key as its JSON string value. `.gitignore` excludes `api_keys.local.json`; verify it remains untracked before committing. The application now uses Football-Data.org only; the local launcher starts Flutter Web directly on port 80. Stop it from its Flutter terminal with `q` or `Ctrl+C` before starting another one. A non-default port or `127.0.0.1` hostname will not match the observed allow-origin.
 
 This method prevents the local key file from being committed by accident, but it does not protect the key in a distributed application: Flutter embeds compile-time defines in the web bundle/APK. Use an HTTPS backend proxy for public deployment.

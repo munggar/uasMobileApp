@@ -1,62 +1,37 @@
-# TOUCHLINE — Final Redesign Report
+# TOUCHLINE - Final Feature and UX Upgrade Report
 
-**Date:** 2026-12-13  
-**Overall status:** PARTIAL — core responsive/UI work and mock verification pass; live API and Android device acceptance remain open.
+**Date:** 2026-12-17
+**Status:** PARTIAL - implementation, mock verification, live API request, and debug APK build pass. Firebase deployment and Android visual QA remain blocked.
 
-## Audit findings
+## Changes
 
-- The existing project was a real Flutter app with API/cache/favorites functionality; it was retained and extended rather than replaced.
-- Screen composition and most shared widgets are concentrated in `lib/main.dart`, which remains a maintainability risk.
-- Responsive shell behavior was absent at baseline. A 390 px masthead overflow was exposed by a new test and fixed; browser review also caught narrow Settings labels wrapping.
-- A Search screen/service was not present at baseline. Independent saved match favorites were also not present; current favorite fixtures are derived from favorite clubs.
-- No Android emulator/device was available. No authenticated API request was made in this verification pass.
-
-## Design changes
-
-- Added typed `TouchlineTheme` semantic roles for light/dark surfaces, text, pitch, lime, coral, live state, borders, and a spacing/breakpoint scale.
-- Added phone bottom navigation and a labeled wide-screen navigation rail, with centered content capped at 1120 px.
-- Made the Home masthead responsive and added a Search action. Search now has Clubs, Competitions, and Matches scopes, explicit submission, date selection for match search, informative error/partial-failure states, and API-backed result navigation.
-- Placed Search in the new `lib/features/search/search_page.dart` feature module; the existing Home/Match/Competition screen implementation remains in `lib/main.dart`.
-- Match rows emphasize score and show compact live/halftime/full-time/postponed/cancelled badges. Status is exposed to screen readers.
-- Standings change to a phone card layout showing position, crest, club, points, MP, W, D, L, and GD; wide screens retain the complete table.
-- Cache freshness labels show the actual device-local cache/response timestamp and distinguish cached from fresh data.
-- Team detail sheets scroll on short screens. Team crests expose image semantics. Favorite/theme behavior and existing cache/API contracts are preserved.
-
-## Features preserved
-
-Home, Match Center, competition selection, standings, fixture/results, match details, team details/logos, scorers, team and competition favorites, filters, `Semua`, grouping, persistent cache/TTL/stale fallback, loading/error/empty handling, light/dark settings, navigation, and reduced-motion-aware animations remain in the existing app. No API fixture was replaced with hardcoded runtime data.
-
-Independent persistent match-ID favorites remain unimplemented because the baseline had no such capability. Favorites continue to show club/competition selections and club-derived fixtures.
+- Removed Indonesia-specific competition configuration, provider response adapters, proxy launcher, and stale current setup instructions. The app now lists only the 12 configured Football-Data.org competitions.
+- Preserved provider-only data and error handling. Combined competition fixture requests remain a single request and cache snapshots expose league-level metadata.
+- Expanded Match Detail with API-provided minute/status, halftime score, venue/attendance, event timeline, statistics visualization, formations, lineup, substitutes, coach, player profile endpoint, countdown, and head-to-head. Missing response fields are shown as unavailable.
+- Added TOUCHLINE Arena using Firebase callable Functions and Firestore: score prediction lock/settlement, API-derived favorite-club quiz or general quiz, server-awarded XP/points/ranks/achievements, global leaderboard, play history, reward inventory, API scorer cards, virtual frames, and profile showcase.
+- Added favorite action feedback and achievement chips. Arena actions show success/error snackbars.
+- Added backend Firestore rules, Functions source, setup/security documentation, and local API/Firebase setup docs. No live credentials or token values were added to tracked files.
 
 ## Verification
 
-| Check | Result | Evidence |
+| Check | Status | Evidence |
 | --- | --- | --- |
+| `flutter pub get` | PASS | `Got dependencies!`; no dependency conflict. Newer incompatible transitive versions were left unchanged. |
 | `flutter analyze` | PASS | No issues found. |
-| `flutter test` | PASS | All 33 tests passed, including new mocked Search coverage for all three categories and shell sizes 320, 390, and 1440 px. |
-| `flutter build web --release` | PASS | `build/web`; compiled `main.dart.js` is 2.73 MiB. |
-| Browser render | PASS | Release bundle was served locally and Home, Search, Settings, and light/dark settings were visually inspected in a narrow ~318×495 viewport. Home showed the real missing-key configuration state. |
-| Authenticated live API | NOT VERIFIED | No API key was passed to this build/run; no live response is claimed. |
-| Flutter Chrome debug attach | BLOCKED | `flutter run -d chrome --web-port 80` reported `AppConnectionException` while starting its debug service and a missing incremental dill. Static release serving/rendering succeeded separately. |
-| Android install/device screenshots | BLOCKED | No Android device or emulator available in this environment. |
-| APK build | NOT RUN | This UI pass built Web release, not Android APK. |
+| `flutter test` | PASS | 63 tests passed, including API failure/cache, 12-competition grouping, Match Detail parsing, account/auth, and responsive widget coverage. |
+| Functions unit tests | PASS | `npm test`: 3 passed, 0 failed. |
+| Functions syntax | PASS | `npm run lint` / `node --check` succeeded. |
+| Football-Data live API | PASS | Authenticated PowerShell GET to Premier League standings returned HTTP 200 and 20 rows. Token was not printed. This validates the endpoint, not browser CORS. |
+| Debug APK | PASS | `build/app/outputs/flutter-apk/app-debug.apk`, 173,790,672 bytes. Gradle completed after about 4.5 minutes. |
+| Android SDK/JDK | PASS | SDK 36.1.0 and JDK 21 detected. |
+| Android device/emulator QA | BLOCKED | `flutter devices` detects Windows, Chrome, and Edge only. |
+| Firebase live Arena | BLOCKED | Firebase project/client IDs, deployed Rules/Functions, Firebase CLI, and Secret Manager config are absent. |
+| Flutter Web authenticated data render | NOT VERIFIED | Direct API request succeeded, but a populated browser session was not executed for this revision. |
 
-## Files changed
+## Security and limits
 
-- `lib/core/config/touchline_theme.dart` — semantic color and spacing tokens.
-- `lib/main.dart` — responsive shell/Home, match row/freshness/standings/detail/favorites/settings refinements, Search routing.
-- `lib/features/search/search_page.dart` — new API-backed Search screen.
-- `lib/data/models/football.dart` and `lib/data/services/football_api.dart` — API competition model/parser and cached `/competitions` method.
-- `lib/shared/widgets/team_logo.dart` — team crest semantics.
-- `test/stage_5_1_test.dart` — viewport and mocked Search regression coverage.
-- Audit and result documents: `TOUCHLINE_TECHNICAL_AUDIT.md`, `TOUCHLINE_UI_UX_AUDIT.md`, `TOUCHLINE_FEATURE_INVENTORY.md`, `TOUCHLINE_REDESIGN_PLAN.md`, `TOUCHLINE_FINAL_REDESIGN_REPORT.md`, `TOUCHLINE_VISUAL_QA_REPORT.md`, `TOUCHLINE_REGRESSION_TEST_REPORT.md`, `TOUCHLINE_FEATURE_PRESERVATION_REPORT.md`.
+The local API key remains in ignored `api_keys.local.json`; no token values are in source, reports, or sample config. A Flutter `--dart-define` key is extractable from distributed Web/APK builds. Public release must route Football-Data requests through a secured HTTPS backend proxy. Arena writes are server-side only, but live operation requires Firebase deployment and App Check.
 
-## Remaining work
+All football content remains provider-driven. API restrictions can result in visible errors or unavailable sections; no dummy standings, fixtures, scorers, or match detail fields are generated. General quiz facts are authored trivia; club quizzes and scorer cards use Football-Data responses when the account permits those resources.
 
-- Verify real API results for competition/team/match search and every data screen using locally configured credentials; do not expose credentials in reports.
-- Re-run Chrome debug mode after resolving the local DWDS/WebSocket/Flutter temp artifact issue.
-- Perform Android phone/tablet, landscape, safe-area, large-text, RTL, keyboard/focus, and contrast QA.
-- Capture populated match/team/standings/screenshots and assess visual states with API data.
-- Extract screen widgets from `main.dart` gradually and add more data-backed layout tests.
-
-See `TOUCHLINE_VISUAL_QA_REPORT.md`, `TOUCHLINE_REGRESSION_TEST_REPORT.md`, and `TOUCHLINE_FEATURE_PRESERVATION_REPORT.md` for scoped evidence.
+See `TOUCHLINE_REGRESSION_TEST_REPORT.md`, `TOUCHLINE_VISUAL_QA_REPORT.md`, `TOUCHLINE_FEATURE_PRESERVATION_REPORT.md`, and `docs/ARENA_FIREBASE_SETUP.md`.

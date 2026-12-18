@@ -39,6 +39,10 @@ dependencies:
   flutter_svg: ^2.5.1
   firebase_core: ^5.2.0
   firebase_auth: ^7.1.0
+  cloud_firestore: 7.3.0
+  cloud_functions: 7.2.0
+  http: ^1.7.0
+  material_ui: 1.12.0
 
 dev_dependencies:
   flutter_test:

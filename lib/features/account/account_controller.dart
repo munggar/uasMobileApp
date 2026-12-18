@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AccountIdentity {
   const AccountIdentity({
@@ -24,23 +27,42 @@ abstract interface class AuthGateway {
 }
 
 class AccountController extends ChangeNotifier {
+  static const _guestAccessKey = 'touchline.guest_access_confirmed';
+
   AccountController({this._gateway});
 
   AuthGateway? _gateway;
   AccountIdentity? _identity;
+  StreamSubscription<User?>? _authSubscription;
   bool _initialized = false;
+  bool _localGuest = false;
+  bool _guestAccessConfirmed = false;
   String? _configurationError;
 
   bool get initialized => _initialized;
   bool get isConfigured => _gateway != null;
   bool get isGuest => _identity == null || _identity!.isAnonymous;
+  bool get hasActiveSession =>
+      (_identity != null &&
+          (!_identity!.isAnonymous || _guestAccessConfirmed)) ||
+      _localGuest ||
+      (_gateway == null && _guestAccessConfirmed);
+  String? get uid => _identity?.uid;
   String? get email => _identity?.email;
   String? get configurationError => _configurationError;
 
   Future<void> initialize() async {
     if (_initialized) return;
+    await _restoreGuestAccessChoice();
     const apiKey = String.fromEnvironment('TOUCHLINE_FIREBASE_API_KEY');
-    const appId = String.fromEnvironment('TOUCHLINE_FIREBASE_APP_ID');
+    const sharedAppId = String.fromEnvironment('TOUCHLINE_FIREBASE_APP_ID');
+    const webAppId = String.fromEnvironment('TOUCHLINE_FIREBASE_WEB_APP_ID');
+    const androidAppId = String.fromEnvironment(
+      'TOUCHLINE_FIREBASE_ANDROID_APP_ID',
+    );
+    final appId = kIsWeb
+        ? (webAppId.isEmpty ? sharedAppId : webAppId)
+        : (androidAppId.isEmpty ? sharedAppId : androidAppId);
     const projectId = String.fromEnvironment('TOUCHLINE_FIREBASE_PROJECT_ID');
     const senderId = String.fromEnvironment(
       'TOUCHLINE_FIREBASE_MESSAGING_SENDER_ID',
@@ -67,8 +89,18 @@ class AccountController extends ChangeNotifier {
         iosBundleId: iosBundleId.isEmpty ? null : iosBundleId,
       );
       if (Firebase.apps.isEmpty) await Firebase.initializeApp(options: options);
-      _gateway = FirebaseAuthGateway(FirebaseAuth.instance);
-      _identity = _gateway!.currentIdentity;
+      final auth = FirebaseAuth.instance;
+      _gateway = FirebaseAuthGateway(auth);
+      final initialUser = await auth.authStateChanges().first.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => auth.currentUser,
+      );
+      _identity = _identityFor(initialUser);
+      _authSubscription = auth.authStateChanges().listen((user) {
+        _identity = _identityFor(user);
+        if (user == null) _localGuest = false;
+        notifyListeners();
+      });
     } on FirebaseException catch (error) {
       _configurationError = _friendlyFirebaseError(error.code);
     } on Object {
@@ -84,7 +116,11 @@ class AccountController extends ChangeNotifier {
     if (gateway != null) {
       await gateway.continueAsGuest();
       _identity = gateway.currentIdentity;
+    } else {
+      _localGuest = true;
     }
+    _guestAccessConfirmed = true;
+    await _saveGuestAccessChoice();
     notifyListeners();
   }
 
@@ -92,6 +128,7 @@ class AccountController extends ChangeNotifier {
     final gateway = _requireGateway();
     await gateway.signIn(email.trim(), password);
     _identity = gateway.currentIdentity;
+    _localGuest = false;
     notifyListeners();
   }
 
@@ -104,6 +141,7 @@ class AccountController extends ChangeNotifier {
       await gateway.register(email.trim(), password);
     }
     _identity = gateway.currentIdentity;
+    _localGuest = false;
     notifyListeners();
   }
 
@@ -111,7 +149,40 @@ class AccountController extends ChangeNotifier {
     final gateway = _gateway;
     if (gateway != null) await gateway.signOut();
     _identity = null;
+    _localGuest = false;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_authSubscription?.cancel());
+    super.dispose();
+  }
+
+  AccountIdentity? _identityFor(User? user) => user == null
+      ? null
+      : AccountIdentity(
+          uid: user.uid,
+          email: user.email,
+          isAnonymous: user.isAnonymous,
+        );
+
+  Future<void> _restoreGuestAccessChoice() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      _guestAccessConfirmed = preferences.getBool(_guestAccessKey) ?? false;
+    } on Object {
+      _guestAccessConfirmed = false;
+    }
+  }
+
+  Future<void> _saveGuestAccessChoice() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(_guestAccessKey, _guestAccessConfirmed);
+    } on Object {
+      // Guest mode remains usable for this run if local preferences fail.
+    }
   }
 
   AuthGateway _requireGateway() {

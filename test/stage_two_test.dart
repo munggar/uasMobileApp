@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:project_uas/data/models/football.dart';
@@ -221,10 +221,12 @@ void main() {
   });
 
   testWidgets('settings theme selection updates the app theme', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'touchline.guest_access_confirmed': true,
+    });
     await tester.pumpWidget(const TouchlineApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pengaturan'));
+    await tester.tap(find.text('Profil'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Gelap'));
     await tester.pumpAndSettle();
@@ -234,15 +236,19 @@ void main() {
     );
   });
 
-  testWidgets('home stays visible and explains missing API setup', (
-    tester,
-  ) async {
+  testWidgets('unauthenticated app starts on the login screen', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const TouchlineApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('TOUCHLINE'), findsOneWidget);
-    expect(find.textContaining('Tambahkan API key'), findsWidgets);
+    expect(find.text('Masuk ke TOUCHLINE'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Lanjutkan sebagai tamu'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Lanjutkan sebagai tamu'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -369,7 +375,7 @@ void main() {
     }
   });
 
-  test('stale valid cache is returned after API failure', () async {
+  test('expired standings are not shown after API failure', () async {
     SharedPreferences.setMockInitialValues({
       'touchline.cache.v1.competitions/PL/standings': jsonEncode({
         'savedAt': DateTime.now()
@@ -394,8 +400,30 @@ void main() {
     final transport = _FakeTransport(const ApiResponse(500, '{}'))
       ..failure = const SocketException('offline');
     final api = FootballApi(token: 'test', transport: transport);
-    expect((await api.standings('PL')).single.name, 'Cached FC');
-    expect(api.snapshotFor(api.standingsKey('PL'))?.cached, isTrue);
+    await expectLater(api.standings('PL'), throwsA(isA<ApiFailure>()));
+    expect(api.snapshotFor(api.standingsKey('PL'))?.stale, isNot(true));
+  });
+
+  test('expired match results are not shown after API failure', () async {
+    final date = DateTime(2026, 12, 2);
+    final api = FootballApi(
+      token: 'test',
+      transport: _FakeTransport(const ApiResponse(503, '{}')),
+    );
+    final key = api.matchesKey('PL', date: date);
+    SharedPreferences.setMockInitialValues({
+      'touchline.cache.v1.$key': jsonEncode({
+        'savedAt': DateTime.now()
+            .subtract(const Duration(days: 2))
+            .toIso8601String(),
+        'data': {'matches': []},
+      }),
+    });
+    await expectLater(
+      api.matches('PL', date: date),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(api.snapshotFor(key)?.stale, isNot(true));
   });
 }
 

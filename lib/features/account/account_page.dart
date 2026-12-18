@@ -1,8 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/touchline_theme.dart';
 import '../../shared/widgets/motion.dart';
+import '../../shared/widgets/app_toast.dart';
 import 'account_controller.dart';
 
 class AccountPage extends StatefulWidget {
@@ -29,7 +30,9 @@ class _AccountPageState extends State<AccountPage> {
 
   Future<void> _submit() async {
     if (_email.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Isi email dan kata sandi terlebih dahulu.');
+      const message = 'Isi email dan kata sandi terlebih dahulu.';
+      setState(() => _error = message);
+      showAppToast(context, message, kind: AppToastKind.warning);
       return;
     }
     setState(() {
@@ -42,9 +45,21 @@ class _AccountPageState extends State<AccountPage> {
       } else {
         await widget.account.signIn(_email.text, _password.text);
       }
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      showAppToast(
+        context,
+        _register ? 'Akun berhasil dibuat.' : 'Berhasil masuk ke TOUCHLINE.',
+        kind: AppToastKind.success,
+      );
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
     } on Object catch (error) {
-      if (mounted) setState(() => _error = accountErrorMessage(error));
+      if (mounted) {
+        final message = accountErrorMessage(error);
+        setState(() => _error = message);
+        showAppToast(context, message, kind: AppToastKind.error);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -58,18 +73,20 @@ class _AccountPageState extends State<AccountPage> {
     try {
       await widget.account.continueAsGuest();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              widget.account.isConfigured
-                  ? 'Sesi tamu Firebase aktif.'
-                  : 'Mode tamu aktif. Data favorit tersimpan di perangkat ini.',
-            ),
-          ),
+        showAppToast(
+          context,
+          widget.account.isConfigured
+              ? 'Sesi tamu Firebase aktif.'
+              : 'Mode tamu aktif. Data favorit tersimpan di perangkat ini.',
+          kind: AppToastKind.success,
         );
       }
     } on Object catch (error) {
-      if (mounted) setState(() => _error = accountErrorMessage(error));
+      if (mounted) {
+        final message = accountErrorMessage(error);
+        setState(() => _error = message);
+        showAppToast(context, message, kind: AppToastKind.error);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -80,7 +97,11 @@ class _AccountPageState extends State<AccountPage> {
     try {
       await widget.account.signOut();
     } on Object catch (error) {
-      if (mounted) setState(() => _error = accountErrorMessage(error));
+      if (mounted) {
+        final message = accountErrorMessage(error);
+        setState(() => _error = message);
+        showAppToast(context, message, kind: AppToastKind.error);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -90,7 +111,15 @@ class _AccountPageState extends State<AccountPage> {
   Widget build(BuildContext context) {
     final tokens = TouchlineTheme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Akun TOUCHLINE')),
+      appBar: AppBar(
+        title: Text(
+          widget.account.hasActiveSession
+              ? 'Akun TOUCHLINE'
+              : _register
+              ? 'Daftar ke TOUCHLINE'
+              : 'Masuk ke TOUCHLINE',
+        ),
+      ),
       body: AnimatedBuilder(
         animation: widget.account,
         builder: (context, _) => Center(
@@ -106,14 +135,21 @@ class _AccountPageState extends State<AccountPage> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  widget.account.email ??
-                      (widget.account.isGuest ? 'Akses tamu' : 'Akun'),
+                  widget.account.hasActiveSession
+                      ? widget.account.email ?? 'Akses tamu'
+                      : _register
+                      ? 'Buat akun TOUCHLINE'
+                      : 'Selamat datang',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Guest dapat menjelajah data pertandingan dan menyimpan favorit secara lokal. Favorit tidak disinkronkan ke akun/server.',
+                  widget.account.hasActiveSession && widget.account.isGuest
+                      ? 'Mode tamu dapat menjelajah pertandingan dan menyimpan favorit di perangkat ini. Daftar untuk menghubungkan sesi ini dengan akun.'
+                      : widget.account.hasActiveSession
+                      ? 'Akun Anda aktif. Favorit dan data Arena mengikuti layanan yang tersedia.'
+                      : 'Masuk atau buat akun untuk melanjutkan. Anda juga bisa menjelajah sebagai tamu.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: tokens.contentSecondary),
                 ),
@@ -121,12 +157,8 @@ class _AccountPageState extends State<AccountPage> {
                 if (!widget.account.isConfigured) ...[
                   const _FirebaseSetupMessage(),
                   const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _continueAsGuest,
-                    icon: const Icon(Icons.person_outline),
-                    label: const Text('Lanjutkan sebagai tamu'),
-                  ),
-                ] else if (!widget.account.isGuest) ...[
+                ],
+                if (widget.account.isConfigured && !widget.account.isGuest) ...[
                   FilledButton.tonalIcon(
                     onPressed: _busy ? null : _signOut,
                     icon: const Icon(Icons.logout),
@@ -147,6 +179,7 @@ class _AccountPageState extends State<AccountPage> {
                   const SizedBox(height: 16),
                   TextField(
                     controller: _email,
+                    enabled: widget.account.isConfigured,
                     keyboardType: TextInputType.emailAddress,
                     autofillHints: const [AutofillHints.email],
                     decoration: const InputDecoration(
@@ -157,6 +190,7 @@ class _AccountPageState extends State<AccountPage> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _password,
+                    enabled: widget.account.isConfigured,
                     obscureText: true,
                     autofillHints: [
                       _register
@@ -172,7 +206,9 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                   const SizedBox(height: 16),
                   FilledButton(
-                    onPressed: _busy ? null : _submit,
+                    onPressed: _busy || !widget.account.isConfigured
+                        ? null
+                        : _submit,
                     child: _busy
                         ? const SizedBox.square(
                             dimension: 18,

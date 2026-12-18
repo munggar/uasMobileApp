@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_uas/features/account/account_controller.dart';
 import 'package:project_uas/features/account/account_page.dart';
@@ -68,14 +68,20 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(MaterialApp(home: AccountPage(account: account)));
+    await tester.scrollUntilVisible(
+      find.text('Lanjutkan sebagai tamu'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Lanjutkan sebagai tamu'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.ensureVisible(find.text('Lanjutkan sebagai tamu'));
     await tester.pump();
     await tester.tap(find.text('Lanjutkan sebagai tamu'));
-    await tester.pump();
-    expect(find.textContaining('Mode tamu aktif'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(account.hasActiveSession, isTrue);
+    expect(account.isGuest, isTrue);
     expect(tester.takeException(), isNull);
   });
 }

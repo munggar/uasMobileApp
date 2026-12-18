@@ -1,34 +1,7 @@
-# TOUCHLINE - Backend Architecture
+# TOUCHLINE Backend Architecture
 
-Status: **BLOCKED / DOCUMENTED INTERFACE**
+The Flutter client retrieves football information from Football-Data.org v4 through `FootballApi`, which handles request limiting, de-duplication, cache TTLs, stale fallback, and typed API errors. A multi-competition fixture request uses the combined `matches?competitions=...` resource. A deployment must proxy Football-Data.org requests through HTTPS so the shared token remains server-side.
 
-## Status
+TOUCHLINE Arena uses Firebase Authentication for identity, Cloud Firestore for private progress and the global leaderboard, and Cloud Functions callable endpoints for scoring, quiz validation, reward redemption, and showcase updates. Firebase Admin writes are authoritative; Firestore client rules deny client writes to Arena records. The backend uses Secret Manager for the Football-Data.org token and caches provider match/scorer data.
 
-No production backend deployment infrastructure was found in the repository baseline. The local SportMonks proxy is development-only. The Flutter client therefore remains the direct-provider development implementation until a deployment target is configured.
-
-## Planned Boundary
-
-```text
-Flutter Client
-  -> HTTPS backend API
-  -> Football-Data.org adapter
-  -> API-Football adapter
-  -> SportMonks adapter
-  -> unified match repository
-  -> cache and quota manager
-```
-
-## Required Backend Contracts
-
-- Environment-only provider secrets.
-- Firebase ID-token verification for protected operations.
-- Public read-only football routes with per-IP/per-user limits.
-- Endpoint allowlists for provider proxying.
-- Upstream timeout, retry, and stale-cache behavior.
-- Stable normalized match, fixture, competition, standing, and provider-warning schemas.
-- Health and readiness endpoints.
-- HTTPS and explicit CORS origins.
-
-## Development Adapter
-
-`tool/sportmonks_proxy.dart` remains a loopback-only development proxy and must not be described as production infrastructure.
+No production Firebase project is configured in this workspace, so deployment and live callable verification are blocked. Setup instructions: [docs/ARENA_FIREBASE_SETUP.md](docs/ARENA_FIREBASE_SETUP.md).

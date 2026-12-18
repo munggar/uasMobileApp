@@ -1,29 +1,31 @@
-# TOUCHLINE — Regression Test Report
+# TOUCHLINE - Regression Test Report
 
-**Date:** 2026-12-13  
-**Status:** PASS for executed static/widget/mock checks; live/device checks are not claimed.
+**Date:** 2026-12-17
+**Status:** PASS for Flutter static/widget/mock and Functions unit checks; Firebase deployment and Android device checks remain blocked.
 
-## Commands and results
+## Executed commands
 
-| Command | Result | Output |
+| Command | Status | Result |
 | --- | --- | --- |
+| `flutter pub get` | PASS | Dependencies resolved; no conflict. |
 | `flutter analyze` | PASS | No issues found. |
-| `flutter test --reporter compact` | PASS | All 33 tests passed. |
-| `flutter build web --release` | PASS | Compiled successfully to `build/web`. |
-| `flutter run -d chrome --web-port 80` | BLOCKED | Failed to establish the Flutter debug connection to Chrome (`AppConnectionException`); subsequent incremental dill temp file was missing. This is separate from the successful release build/static browser render. |
+| `flutter test` | PASS | 63 tests passed. |
+| `npm test` in `functions/` | PASS | 3 passed, 0 failed. |
+| `npm run lint` in `functions/` | PASS | Node syntax checks passed. |
+| `flutter build apk --debug` | PASS | APK at `build/app/outputs/flutter-apk/app-debug.apk` (173,790,672 bytes). |
 
-## Relevant regression coverage
+## Relevant coverage
 
-- Existing API transport tests retain 401, 403, 429, timeout, network, malformed/empty response, stale-cache fallback, retry bounds, and token-log redaction coverage.
-- Existing cache, all-competition grouping/deduplication, TeamLogo fallback, Match Center filters, match-detail navigation, favorite persistence, theme selection, and motion tests remain present and pass.
-- Added a mocked Search widget test. It exercises `/competitions`, six configured competition team resources, and six date-scoped match resources; it does not require a real key or network.
-- Added a responsive shell widget test at 320, 390, and 1440 logical px and checks `tester.takeException()` after each layout.
-- Existing crest parser assertions now also cover the API competition model's area field.
+- API transport tests for 401, 403, 429, timeout, offline/network, malformed/empty response, stale cache, retry bound, and token redaction.
+- Twelve-competition grouping, one combined match request, caching, search partial failures, favorite fixtures, match filters, and team crest parsing.
+- Match Detail parser for minute, halftime, statistics, formation, lineup, bench, and coach.
+- Guest/upgrade authentication behavior and unavailable Firebase configuration message.
+- Responsive shell, skeleton/motion behavior, and theme widget tests.
+- Score/quiz point calculations, draw outcomes, and XP rank calculation in server logic.
 
-## Not covered by this test run
+## Not verified / blocked
 
-- Authenticated live API requests, actual API entitlements, live CORS behavior, and populated screen rendering: NOT VERIFIED.
-- Android installation, device screenshots, landscape, large text, RTL, measured contrast, keyboard/focus navigation: BLOCKED or NOT VERIFIED.
-- APK build: NOT RUN. The release target built in this pass was Flutter Web.
-
-No existing tests were deleted or weakened to obtain these results.
+- Football-Data.org live request: PASS from sanitized direct GET for Premier League standings, HTTP 200 and 20 rows; browser CORS/populated Flutter Web render: NOT VERIFIED.
+- Firebase Auth/Firestore/Functions deployed flow: BLOCKED until project config, CLI deployment, and server secret exist.
+- Android device visual QA: BLOCKED; only Windows/Chrome/Edge are detected.
+- Store redemption and cloud leaderboard have no live Firebase proof in this environment.

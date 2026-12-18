@@ -4,19 +4,17 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../../core/config/competitions.dart';
+import '../../core/config/competitions.dart' as config;
 import '../../core/time/touchline_time.dart';
 import '../models/football.dart';
 import '../models/api_failure.dart';
 import '../models/competition_matches.dart';
 import 'api_transport_contract.dart';
-import 'api_transport_factory.dart';
+import 'firebase_api_transport.dart';
 import 'local_store.dart';
 
 export 'api_transport_contract.dart';
 export '../models/api_failure.dart';
-
-Uri? _optionalUri(String value) => value.isEmpty ? null : Uri.parse(value);
 
 class CacheSnapshot {
   const CacheSnapshot(this.updatedAt, this.cached, {this.stale = false});
@@ -28,87 +26,52 @@ class CacheSnapshot {
 class FootballApi {
   FootballApi({
     String? token,
-    String? apiFootballToken,
-    String? sportMonksToken,
-    String? sportMonksProxyUrl,
     ApiTransport? transport,
     LocalStore? storage,
     String baseUrl = 'https://api.football-data.org/v4',
     this._requestLimitPerMinute = 9,
     this._maxConcurrentRequests = 4,
-  }) : _token = token ?? const String.fromEnvironment('FOOTBALL_DATA_API_KEY'),
-       _apiFootballToken =
-           apiFootballToken ??
-           const String.fromEnvironment('API_FOOTBALL_API_KEY'),
-       _sportMonksToken =
-           sportMonksToken ??
-           (kIsWeb ? '' : const String.fromEnvironment('SPORTMONKS_API_KEY')),
-       _sportMonksProxyUri = _optionalUri(
-         sportMonksProxyUrl ??
-             const String.fromEnvironment('SPORTMONKS_PROXY_URL'),
-       ),
-       _transport = transport ?? createDefaultApiTransport(),
+  }) : _token = token ?? '',
+       _transport = transport ?? FirebaseApiTransport(),
        _storage = storage ?? LocalStore(),
        _baseUri = Uri.parse(baseUrl);
   final String _token;
-  final String _apiFootballToken;
-  final String _sportMonksToken;
-  final Uri? _sportMonksProxyUri;
+  // Additional league providers were removed from the active application.
+  // Keep provider-only cached payloads unreachable and never read their keys.
   final ApiTransport _transport;
   final LocalStore _storage;
   final int _requestLimitPerMinute;
   final int _maxConcurrentRequests;
   final Uri _baseUri;
-  bool get hasApiKey => _token.isNotEmpty;
-  bool get hasLiga1Provider =>
-      _apiFootballToken.isNotEmpty || _hasSportMonksProvider;
+  // The API accepts a maximum dateFrom/dateTo difference of 10 days
+  // (11 calendar dates inclusive).
+  static const int _maxMatchQueryDays = 11;
+  bool get hasApiKey {
+    final transport = _transport;
+    return _token.isNotEmpty ||
+        (transport is FirebaseApiTransport && transport.isConfigured);
+  }
+
   ApiFailure get missingApiKeyFailure => const ApiFailure(
-    'Tambahkan API key melalui --dart-define=FOOTBALL_DATA_API_KEY=...',
+    'Konfigurasikan Firebase dan deploy footballDataProxy agar layanan data tersedia.',
     kind: ApiFailureKind.configuration,
   );
   final Map<String, ({DateTime saved, Object value})> _cache = {};
   final Map<String, Future<Object>> _pending = {};
-  final Map<String, ({DateTime saved, Map<String, dynamic> value})>
-  _additionalCache = {};
-  final Map<String, Future<Map<String, dynamic>>> _additionalPending = {};
   final List<DateTime> _requests = [];
   DateTime? _blockedUntil;
   final Set<String> _restricted = {};
   final Map<String, DateTime> _savedAt = {};
   final Set<String> _cachedKeys = {};
-  final Map<String, List<DateTime>> _providerRequests = {
-    'api-football': <DateTime>[],
-    'sportmonks': <DateTime>[],
-  };
-  final Map<String, DateTime?> _providerBlockedUntil = {
-    'api-football': null,
-    'sportmonks': null,
-  };
-
-  bool get _hasSportMonksProvider =>
-      _sportMonksToken.isNotEmpty || (kIsWeb && _sportMonksProxyUri != null);
-
-  Uri _sportMonksUri(String path, Map<String, String> queryParameters) {
-    if (kIsWeb) {
-      final proxyUri = _sportMonksProxyUri;
-      if (proxyUri == null) {
-        throw const ApiFailure(
-          'Atur SPORTMONKS_PROXY_URL untuk memakai SportMonks di Flutter Web.',
-          kind: ApiFailureKind.configuration,
-        );
-      }
-      return proxyUri.replace(
-        path: '${proxyUri.path}$path',
-        queryParameters: queryParameters,
+  void _requireSupportedCompetition(String code) {
+    if (!config.competitions.any((competition) => competition.code == code)) {
+      throw ApiFailure(
+        'Kompetisi $code tidak tersedia di TOUCHLINE.',
+        kind: ApiFailureKind.configuration,
       );
     }
-    return Uri.https('api.sportmonks.com', path, queryParameters);
   }
 
-  Map<String, String> _sportMonksHeaders() => {
-    'Accept': 'application/json',
-    if (!kIsWeb) 'Authorization': _sportMonksToken,
-  };
   final Set<String> _staleKeys = {};
   final Map<String, CacheSnapshot> _snapshotAliases = {};
   int _activeRequests = 0;
@@ -141,8 +104,12 @@ class FootballApi {
 
   String _matchesPath(String code, DateTime date, {int? season}) {
     final selected = TouchlineTime.calendarDate(date);
-    final from = TouchlineTime.datePart(selected);
-    final to = TouchlineTime.datePart(selected);
+    // The API filters by UTC calendar days; request adjacent days around
+    // Jakarta midnight and filter the response back to the selected day.
+    final from = TouchlineTime.datePart(
+      selected.subtract(const Duration(days: 1)),
+    );
+    final to = TouchlineTime.datePart(selected.add(const Duration(days: 1)));
     final seasonQuery = season == null ? '' : '&season=$season';
     return 'competitions/$code/matches?dateFrom=$from&dateTo=$to$seasonQuery';
   }
@@ -176,6 +143,26 @@ class FootballApi {
   String _datePart(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+  List<({DateTime from, DateTime to})> _matchDateWindows(
+    DateTime from,
+    DateTime to,
+  ) {
+    final first = TouchlineTime.calendarDate(from);
+    final last = TouchlineTime.calendarDate(to);
+    if (last.isBefore(first)) return const [];
+    final windows = <({DateTime from, DateTime to})>[];
+    var cursor = first;
+    while (!cursor.isAfter(last)) {
+      final candidate = cursor.add(
+        const Duration(days: _maxMatchQueryDays - 1),
+      );
+      final windowEnd = candidate.isAfter(last) ? last : candidate;
+      windows.add((from: cursor, to: windowEnd));
+      cursor = windowEnd.add(const Duration(days: 1));
+    }
+    return windows;
+  }
+
   String _seasonPath(String path, int season) => '$path?season=$season';
 
   String standingsKey(String code, {int? season}) => season == null
@@ -192,7 +179,6 @@ class FootballApi {
       _restricted.contains('$code/$endpoint');
   Future<void> invalidateCache() async {
     _cache.clear();
-    _additionalCache.clear();
     _savedAt.clear();
     _snapshotAliases.clear();
     _cachedKeys.clear();
@@ -201,11 +187,7 @@ class FootballApi {
   }
 
   Future<List<Match>> refreshMatches(String code, {DateTime? date}) async {
-    if (competitionForCode(code).providerOnly) {
-      final selectedDate = date ?? TouchlineTime.todayInJakarta();
-      await _invalidateAdditionalFixtures(selectedDate, selectedDate);
-      return _liga1Fixtures(selectedDate, selectedDate, refresh: true);
-    }
+    _requireSupportedCompetition(code);
     final key = _matchesPath(code, date ?? TouchlineTime.todayInJakarta());
     _cache.remove(key);
     _savedAt.remove(key);
@@ -256,6 +238,7 @@ class FootballApi {
       }
       return result;
     } catch (_) {
+      if (_mustRejectStale(path)) rethrow;
       final stale = local ?? await _storage.readCache(path);
       if (stale != null) {
         _cache[path] = (saved: stale.savedAt, value: stale.data);
@@ -266,6 +249,14 @@ class FootballApi {
       }
       rethrow;
     }
+  }
+
+  bool _mustRejectStale(String path) {
+    final endpoint = path.split('?').first;
+    return endpoint == 'matches' ||
+        endpoint.startsWith('matches/') ||
+        endpoint.endsWith('/matches') ||
+        endpoint.endsWith('/standings');
   }
 
   Duration _effectiveTtl(String path, Object data, Duration fallback) {
@@ -281,6 +272,12 @@ class FootballApi {
           : <Map<String, dynamic>>[detail];
       if (matches.isNotEmpty &&
           matches.every((match) => match['status'] == 'FINISHED')) {
+        // Finished fixtures are stable, but the provider can attach event
+        // details after the first result response. Refresh a single-match
+        // detail more often so the timeline does not stay empty for hours.
+        if (RegExp(r'^matches/\d+$').hasMatch(endpoint)) {
+          return const Duration(minutes: 15);
+        }
         return const Duration(hours: 6);
       }
       if (matches.any(
@@ -373,8 +370,25 @@ class FootballApi {
           continue;
         }
         if (response.statusCode < 200 || response.statusCode >= 300) {
+          String? detail;
+          try {
+            final payload = jsonDecode(body);
+            if (payload is Map<String, dynamic>) {
+              final rawDetail = payload['message'] ?? payload['error'];
+              if (rawDetail is String && rawDetail.trim().isNotEmpty) {
+                detail = rawDetail.trim().replaceAll(_token, '[redacted]');
+                if (detail.length > 180) {
+                  detail = '${detail.substring(0, 177)}…';
+                }
+              }
+            }
+          } on FormatException {
+            // Keep the status message useful even if the server error isn't JSON.
+          }
           throw ApiFailure(
-            'Layanan data merespons HTTP ${response.statusCode}.',
+            detail == null
+                ? 'Layanan data merespons HTTP ${response.statusCode}.'
+                : 'Layanan data menolak permintaan (HTTP ${response.statusCode}): $detail',
             kind: response.statusCode >= 500
                 ? ApiFailureKind.serviceUnavailable
                 : ApiFailureKind.httpStatus,
@@ -448,417 +462,6 @@ class FootballApi {
     }
   }
 
-  Future<void> _acquireProviderSlot(String provider) async {
-    final blockedUntil = _providerBlockedUntil[provider];
-    if (blockedUntil != null && DateTime.now().isBefore(blockedUntil)) {
-      throw ApiFailure(
-        'Kuota $provider terbatas. Coba lagi beberapa saat.',
-        kind: ApiFailureKind.rateLimited,
-      );
-    }
-    final limit = provider == 'api-football' ? 9 : 10;
-    while (true) {
-      final now = DateTime.now();
-      final requests = _providerRequests[provider]!;
-      requests.removeWhere(
-        (time) => now.difference(time) >= const Duration(minutes: 1),
-      );
-      if (requests.length < limit) return requests.add(now);
-      await Future<void>.delayed(const Duration(seconds: 2));
-    }
-  }
-
-  void _recordAdditionalQuota(String provider, ApiResponse response) {
-    String header(String name) => response.headers.entries
-        .firstWhere(
-          (entry) => entry.key.toLowerCase() == name.toLowerCase(),
-          orElse: () => const MapEntry('', ''),
-        )
-        .value;
-    final remaining = int.tryParse(
-      header(
-        provider == 'api-football'
-            ? 'x-ratelimit-requests-remaining-minute'
-            : 'X-RateLimit-Remaining-Minute',
-      ),
-    );
-    if (response.statusCode == 429) {
-      final reset = int.tryParse(
-        header('Retry-After').isNotEmpty
-            ? header('Retry-After')
-            : header('X-RequestCounter-Reset'),
-      );
-      _providerBlockedUntil[provider] = DateTime.now().add(
-        Duration(seconds: reset != null && reset > 0 ? reset : 60),
-      );
-    } else if (remaining != null && remaining <= 0) {
-      _providerBlockedUntil[provider] = DateTime.now().add(
-        const Duration(seconds: 60),
-      );
-    } else if (remaining != null && remaining > 0) {
-      _providerBlockedUntil[provider] = null;
-    }
-  }
-
-  Future<Map<String, dynamic>> _getAdditionalJson(
-    String key,
-    Uri uri,
-    Map<String, String> headers, {
-    bool refresh = false,
-    String provider = 'api-football',
-  }) async {
-    final cached = _additionalCache[key];
-    if (!refresh &&
-        cached != null &&
-        DateTime.now().difference(cached.saved) < const Duration(minutes: 1)) {
-      if (kDebugMode) {
-        debugPrint('TOUCHLINE_DATA provider=$provider cache=hit key=$key');
-      }
-      return cached.value;
-    }
-    final pending = _additionalPending[key];
-    if (pending != null) {
-      if (!refresh) return pending;
-      await pending.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    }
-    final request = _loadAdditionalJson(
-      key,
-      uri,
-      headers,
-      refresh: refresh,
-      provider: provider,
-    );
-    _additionalPending[key] = request;
-    return request.whenComplete(() => _additionalPending.remove(key));
-  }
-
-  Future<Map<String, dynamic>> _loadAdditionalJson(
-    String key,
-    Uri uri,
-    Map<String, String> headers, {
-    required bool refresh,
-    required String provider,
-  }) async {
-    final local = refresh ? null : await _storage.readCache(key);
-    if (local != null &&
-        DateTime.now().difference(local.savedAt) < const Duration(minutes: 1)) {
-      _additionalCache[key] = (saved: local.savedAt, value: local.data);
-      return local.data;
-    }
-    try {
-      await _acquireProviderSlot(provider);
-      final response = await _transport
-          .get(uri, headers)
-          .timeout(const Duration(seconds: 15));
-      _recordAdditionalQuota(provider, response);
-      if (kDebugMode) {
-        debugPrint(
-          'TOUCHLINE_DATA provider=$provider status=${response.statusCode} key=$key',
-        );
-      }
-      if (response.statusCode == 429) {
-        throw const ApiFailure(
-          'Kuota API pertandingan tambahan habis. Coba lagi nanti.',
-          kind: ApiFailureKind.rateLimited,
-        );
-      }
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        throw ApiFailure(
-          'API key ${uri.host} tidak valid atau paket tidak memiliki akses.',
-          kind: response.statusCode == 401
-              ? ApiFailureKind.unauthorized
-              : ApiFailureKind.restricted,
-        );
-      }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ApiFailure(
-          'Layanan pertandingan tambahan merespons HTTP ${response.statusCode}.',
-          kind: response.statusCode >= 500
-              ? ApiFailureKind.serviceUnavailable
-              : ApiFailureKind.httpStatus,
-        );
-      }
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map<String, dynamic>) {
-        throw const ApiFailure(
-          'Format respons API pertandingan tambahan tidak sesuai.',
-          kind: ApiFailureKind.malformedResponse,
-        );
-      }
-      final errors = decoded['errors'];
-      if (errors is Map && errors.isNotEmpty) {
-        final messages = errors.values
-            .map((value) => value.toString())
-            .toList();
-        final season = uri.queryParameters['season'];
-        if (provider == 'api-football' &&
-            messages.any(
-              (message) => message.toLowerCase().contains(
-                'free plans do not have access to this season',
-              ),
-            )) {
-          throw ApiFailure(
-            'Paket gratis API-Football tidak mencakup musim ${season ?? 'ini'}. Gunakan paket yang mendukung musim berjalan atau aktifkan SportMonks untuk jadwal Liga 1.',
-            kind: ApiFailureKind.restricted,
-          );
-        }
-        throw ApiFailure(
-          'API ${uri.host} menolak permintaan: ${messages.join(', ')}',
-          kind: ApiFailureKind.httpStatus,
-        );
-      }
-      if (decoded['message'] is String && decoded['data'] == null) {
-        throw ApiFailure(
-          'API pertandingan tambahan: ${decoded['message']}',
-          kind: ApiFailureKind.httpStatus,
-        );
-      }
-      _additionalCache[key] = (saved: DateTime.now(), value: decoded);
-      await _storage.writeCache(key, decoded);
-      return decoded;
-    } on TimeoutException {
-      if (local != null) return local.data;
-      throw const ApiFailure(
-        'API pertandingan tambahan melewati batas waktu.',
-        kind: ApiFailureKind.timeout,
-      );
-    } on ApiNetworkException catch (error) {
-      if (local != null) return local.data;
-      throw ApiFailure(
-        'Browser tidak dapat membaca respons dari ${error.uri.host}; periksa izin CORS API.',
-        kind: ApiFailureKind.browserCorsOrNetwork,
-      );
-    } on SocketException {
-      if (local != null) return local.data;
-      throw const ApiFailure(
-        'Tidak ada koneksi ke API pertandingan tambahan.',
-        kind: ApiFailureKind.network,
-      );
-    } on ApiFailure {
-      if (local != null) return local.data;
-      rethrow;
-    } on FormatException {
-      if (local != null) return local.data;
-      throw const ApiFailure(
-        'Respons API pertandingan tambahan tidak dapat dibaca.',
-        kind: ApiFailureKind.malformedResponse,
-      );
-    }
-  }
-
-  String _additionalFixturesKey(String provider, DateTime from, DateTime to) =>
-      '$provider/fixtures?from=${_datePart(from)}&to=${_datePart(to)}';
-
-  int _apiFootballSeasonForDate(DateTime date) =>
-      date.month >= 7 ? date.year : date.year - 1;
-
-  List<({DateTime from, DateTime to, int season})> _apiFootballSeasonRanges(
-    DateTime from,
-    DateTime to,
-  ) {
-    final lastDay = DateTime(to.year, to.month, to.day);
-    var day = DateTime(from.year, from.month, from.day);
-    final ranges = <({DateTime from, DateTime to, int season})>[];
-    while (!day.isAfter(lastDay)) {
-      final season = _apiFootballSeasonForDate(day);
-      final seasonEnd = DateTime(season + 1, 6, 30);
-      final end = lastDay.isBefore(seasonEnd) ? lastDay : seasonEnd;
-      ranges.add((from: day, to: end, season: season));
-      day = end.add(const Duration(days: 1));
-    }
-    return ranges;
-  }
-
-  String _apiFootballRangeKey(DateTime from, DateTime to, int season) =>
-      'api-football/fixtures?from=${_datePart(from)}&to=${_datePart(to)}&season=$season&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
-
-  Future<({List<Match> matches, ApiFailure? error})> _additionalFixtures(
-    DateTime from,
-    DateTime to, {
-    bool refresh = false,
-  }) async {
-    final localStart = DateTime(from.year, from.month, from.day);
-    final requests = <Future<List<Match>>>[];
-    if (_apiFootballToken.isNotEmpty) {
-      Future<List<Match>> loadApiFootballDate(Uri uri, String key) =>
-          _getAdditionalJson(
-            key,
-            uri,
-            {
-              'Accept': 'application/json',
-              'x-apisports-key': _apiFootballToken,
-            },
-            refresh: refresh,
-            provider: 'api-football',
-          ).then((data) {
-            final entries = data['response'];
-            return entries is List<dynamic>
-                ? entries
-                      .whereType<Map<String, dynamic>>()
-                      .map(Match.fromApiFootballJson)
-                      .where((match) => _withinLocalRange(match, from, to))
-                      .toList()
-                : throw const ApiFailure(
-                    'API-Football tidak mengembalikan daftar pertandingan.',
-                    kind: ApiFailureKind.malformedResponse,
-                  );
-          });
-      final localToDate = DateTime(to.year, to.month, to.day);
-      if (localStart == localToDate) {
-        var day = DateTime(localStart.year, localStart.month, localStart.day);
-        final lastDay = DateTime(
-          localToDate.year,
-          localToDate.month,
-          localToDate.day,
-        );
-        while (!day.isAfter(lastDay)) {
-          final dayPart = _datePart(day);
-          final season = _apiFootballSeasonForDate(day);
-          final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
-            'date': dayPart,
-            'season': '$season',
-            'timezone': 'Asia/Jakarta',
-            'league': '$apiFootballIndonesiaLiga1Id',
-          });
-          final key =
-              'api-football/fixtures?date=$dayPart&season=$season&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id';
-          requests.add(loadApiFootballDate(uri, key));
-          day = day.add(const Duration(days: 1));
-        }
-      } else {
-        for (final range in _apiFootballSeasonRanges(from, to)) {
-          final key = _apiFootballRangeKey(range.from, range.to, range.season);
-          final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
-            'from': _datePart(range.from),
-            'to': _datePart(range.to),
-            'season': '${range.season}',
-            'timezone': 'Asia/Jakarta',
-            'league': '$apiFootballIndonesiaLiga1Id',
-          });
-          requests.add(loadApiFootballDate(uri, key));
-        }
-      }
-    }
-    if (_hasSportMonksProvider) {
-      final key = _additionalFixturesKey(
-        'sportmonks',
-        localStart,
-        DateTime(to.year, to.month, to.day),
-      );
-      final uri = _sportMonksUri(
-        '/v3/football/fixtures/between/${_datePart(localStart)}/${_datePart(DateTime(to.year, to.month, to.day))}',
-        {
-          'include': 'participants;league.country;scores;state;venue',
-          'per_page': '50',
-        },
-      );
-      requests.add(
-        _getAdditionalJson(
-          key,
-          uri,
-          {..._sportMonksHeaders()},
-          refresh: refresh,
-          provider: 'sportmonks',
-        ).then((data) {
-          final entries = data['data'];
-          return entries is List<dynamic>
-              ? entries
-                    .whereType<Map<String, dynamic>>()
-                    .map(Match.fromSportMonksJson)
-                    .where((match) => _withinLocalRange(match, from, to))
-                    .toList()
-              : throw const ApiFailure(
-                  'SportMonks tidak mengembalikan daftar pertandingan.',
-                  kind: ApiFailureKind.malformedResponse,
-                );
-        }),
-      );
-    }
-    if (requests.isEmpty) return (matches: const <Match>[], error: null);
-    final settled = await Future.wait(
-      requests.map((request) async {
-        try {
-          return (
-            matches: await request.timeout(const Duration(seconds: 4)),
-            error: null as ApiFailure?,
-          );
-        } on TimeoutException {
-          return (
-            matches: const <Match>[],
-            error: const ApiFailure(
-              'API pertandingan tambahan melewati batas waktu.',
-              kind: ApiFailureKind.timeout,
-            ),
-          );
-        } on ApiFailure catch (error) {
-          return (matches: const <Match>[], error: error);
-        } catch (error) {
-          return (
-            matches: const <Match>[],
-            error: ApiFailure('Gagal memuat API pertandingan tambahan: $error'),
-          );
-        }
-      }),
-    );
-    final failures = settled
-        .map((result) => result.error)
-        .whereType<ApiFailure>()
-        .toList();
-    final allSourcesFailed = failures.length == settled.length;
-    final error = !allSourcesFailed || failures.isEmpty
-        ? null
-        : failures.length == 1
-        ? failures.single
-        : ApiFailure(
-            failures.map((failure) => failure.message).toSet().join(' · '),
-            kind: failures.first.kind,
-          );
-    return (
-      matches: settled.expand((result) => result.matches).toList(),
-      error: error,
-    );
-  }
-
-  bool _withinLocalRange(Match match, DateTime from, DateTime to) {
-    final local = TouchlineTime.calendarDate(
-      TouchlineTime.jakartaDate(match.utcDate),
-    );
-    final start = TouchlineTime.calendarDate(from);
-    final end = TouchlineTime.calendarDate(to).add(const Duration(days: 1));
-    return !local.isBefore(start) && local.isBefore(end);
-  }
-
-  Future<void> _invalidateAdditionalFixtures(DateTime from, DateTime to) async {
-    final localStart = DateTime(from.year, from.month, from.day);
-    final localEnd = DateTime(to.year, to.month, to.day);
-
-    Future<void> invalidate(String key) async {
-      final pending = _additionalPending[key];
-      if (pending != null) {
-        await pending.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-      }
-      _additionalCache.remove(key);
-      await _storage.invalidateCache(key);
-    }
-
-    if (localStart == localEnd) {
-      final season = _apiFootballSeasonForDate(localStart);
-      final date = _datePart(localStart);
-      await invalidate(
-        'api-football/fixtures?date=$date&season=$season&timezone=Asia/Jakarta&league=$apiFootballIndonesiaLiga1Id',
-      );
-    } else {
-      for (final range in _apiFootballSeasonRanges(localStart, localEnd)) {
-        await invalidate(
-          _apiFootballRangeKey(range.from, range.to, range.season),
-        );
-      }
-    }
-    await invalidate(
-      _additionalFixturesKey('sportmonks', localStart, localEnd),
-    );
-  }
-
   void _recordQuotaHeaders(ApiResponse response) {
     final available = int.tryParse(
       response.headers['X-Requests-Available-Minute'] ?? '',
@@ -879,10 +482,8 @@ class FootballApi {
     DateTime? date,
     int? season,
   }) async {
+    _requireSupportedCompetition(code);
     final d = date ?? TouchlineTime.todayInJakarta();
-    if (competitionForCode(code).providerOnly) {
-      return _liga1Fixtures(d, d);
-    }
     final ttl = const Duration(minutes: 15);
     final data = await _get(
       season == null
@@ -916,61 +517,7 @@ class FootballApi {
   }
 
   Future<FootballCompetition> competition(String code) async {
-    if (competitionForCode(code).providerOnly) {
-      if (_apiFootballToken.isEmpty) {
-        throw const ApiFailure(
-          'Metadata Liga 1 memerlukan API-Football.',
-          kind: ApiFailureKind.configuration,
-        );
-      }
-      const key = 'api-football/leagues?id=$apiFootballIndonesiaLiga1Id';
-      final data = await _getAdditionalJson(
-        key,
-        Uri.https('v3.football.api-sports.io', '/leagues', {
-          'id': '$apiFootballIndonesiaLiga1Id',
-        }),
-        {'Accept': 'application/json', 'x-apisports-key': _apiFootballToken},
-      );
-      final response = data['response'];
-      if (response is! List<dynamic> || response.isEmpty) {
-        throw const ApiFailure(
-          'API-Football tidak mengembalikan metadata Liga 1.',
-          kind: ApiFailureKind.malformedResponse,
-        );
-      }
-      final item = response.first;
-      if (item is! Map<String, dynamic>) {
-        throw const ApiFailure(
-          'Format metadata Liga 1 tidak sesuai.',
-          kind: ApiFailureKind.malformedResponse,
-        );
-      }
-      final league = item['league'] as Map<String, dynamic>? ?? const {};
-      final country = item['country'] as Map<String, dynamic>? ?? const {};
-      final seasons = ((item['seasons'] as List<dynamic>?) ?? [])
-          .whereType<Map<String, dynamic>>()
-          .map((season) {
-            final year = season['year'] as int?;
-            final start = season['start'] as String?;
-            final end = season['end'] as String?;
-            return FootballSeason(
-              id: year ?? 0,
-              startDate: start == null ? null : DateTime.tryParse(start),
-              endDate: end == null ? null : DateTime.tryParse(end),
-            );
-          })
-          .toList();
-      return FootballCompetition(
-        id: apiFootballIndonesiaLiga1Id,
-        code: 'ID1',
-        name: league['name'] as String? ?? 'Liga 1 Indonesia',
-        area: country['name'] as String? ?? 'Indonesia',
-        type: 'LEAGUE',
-        emblem: league['logo'] as String?,
-        currentSeason: seasons.isEmpty ? null : seasons.last,
-        seasons: seasons,
-      );
-    }
+    _requireSupportedCompetition(code);
     final data = await _get(
       'competitions/$code',
       const Duration(hours: 24),
@@ -979,12 +526,7 @@ class FootballApi {
   }
 
   Future<List<Standing>> standings(String code, {int? season}) async {
-    if (competitionForCode(code).providerOnly) {
-      throw const ApiFailure(
-        'Klasemen Liga 1 belum disediakan oleh API pertandingan tambahan.',
-        kind: ApiFailureKind.restricted,
-      );
-    }
+    _requireSupportedCompetition(code);
     final data = await _get(
       season == null
           ? 'competitions/$code/standings'
@@ -992,51 +534,6 @@ class FootballApi {
       const Duration(minutes: 45),
     ) as Map<String, dynamic>;
     return _parseStandings(data);
-  }
-
-  /// Returns an expired standings snapshot immediately and refreshes it in the
-  /// background. [onFreshData] fires only after a successful fresh response.
-  /// The regular [standings] method remains network-first after TTL expiry.
-  Future<List<Standing>> standingsForHome(
-    String code, {
-    VoidCallback? onFreshData,
-  }) async {
-    if (competitionForCode(code).providerOnly ||
-        !competitionForCode(code).standingsSupported) {
-      return standings(code);
-    }
-    const ttl = Duration(minutes: 45);
-    final key = standingsKey(code);
-    final memory = _cache[key];
-    final local = memory == null ? await _storage.readCache(key) : null;
-    final savedAt = memory?.saved ?? local?.savedAt;
-    final cachedData = memory?.value ?? local?.data;
-    if (savedAt == null ||
-        cachedData is! Map<String, dynamic> ||
-        DateTime.now().difference(savedAt) < ttl) {
-      return standings(code);
-    }
-
-    _cache[key] = (saved: savedAt, value: cachedData);
-    _savedAt[key] = savedAt;
-    _cachedKeys.add(key);
-    _staleKeys.add(key);
-    final existing = _pending[key];
-    final refresh = existing ?? _load(key, ttl);
-    if (existing == null) _pending[key] = refresh;
-    unawaited(
-      refresh
-          .then<void>((_) {
-            if (snapshotFor(key)?.stale != true) onFreshData?.call();
-          })
-          .catchError((Object _) {})
-          .whenComplete(() {
-            if (existing == null && identical(_pending[key], refresh)) {
-              _pending.remove(key);
-            }
-          }),
-    );
-    return _parseStandings(cachedData);
   }
 
   List<Standing> _parseStandings(Map<String, dynamic> data) {
@@ -1056,12 +553,7 @@ class FootballApi {
   }
 
   Future<List<Match>> allMatches(String code, {int? season}) async {
-    if (competitionForCode(code).providerOnly) {
-      throw const ApiFailure(
-        'Fixture Liga 1 tersedia berdasarkan tanggal, bukan seluruh musim.',
-        kind: ApiFailureKind.restricted,
-      );
-    }
+    _requireSupportedCompetition(code);
     final path = season == null
         ? 'competitions/$code/matches'
         : _seasonPath('competitions/$code/matches', season);
@@ -1080,36 +572,24 @@ class FootballApi {
     DateTime to, {
     int? season,
   }) async {
-    if (competitionForCode(code).providerOnly) {
-      return _liga1Fixtures(from, to);
+    _requireSupportedCompetition(code);
+    final matchesById = <int, Match>{};
+    final queryFrom = TouchlineTime.calendarDate(from)
+        .subtract(const Duration(days: 1));
+    final queryTo = TouchlineTime.calendarDate(to).add(const Duration(days: 1));
+    for (final window in _matchDateWindows(queryFrom, queryTo)) {
+      final data = await _get(
+        _matchesRangePath(code, window.from, window.to, season: season),
+        const Duration(minutes: 15),
+      ) as Map<String, dynamic>;
+      for (final raw
+          in (data['matches'] as List<dynamic>? ?? [])
+              .whereType<Map<String, dynamic>>()) {
+        final match = Match.fromJson(raw);
+        matchesById[match.id] = match;
+      }
     }
-    final data = await _get(
-      _matchesRangePath(code, from, to, season: season),
-      const Duration(minutes: 15),
-    ) as Map<String, dynamic>;
-    return ((data['matches'] as List<dynamic>?) ?? [])
-        .whereType<Map<String, dynamic>>()
-        .map(Match.fromJson)
-        .toList()
-      ..sort((a, b) => a.utcDate.compareTo(b.utcDate));
-  }
-
-  Future<List<Match>> _liga1Fixtures(
-    DateTime from,
-    DateTime to, {
-    bool refresh = false,
-  }) async {
-    if (_apiFootballToken.isEmpty && !_hasSportMonksProvider) {
-      throw const ApiFailure(
-        'Liga 1 memerlukan API_FOOTBALL_API_KEY atau SPORTMONKS_API_KEY.',
-        kind: ApiFailureKind.configuration,
-      );
-    }
-    final result = await _additionalFixtures(from, to, refresh: refresh);
-    if (result.matches.isEmpty && result.error != null) throw result.error!;
-    return result.matches
-        .where((match) => match.competitionCode == 'ID1')
-        .toList()
+    return matchesById.values.toList()
       ..sort((a, b) => a.utcDate.compareTo(b.utcDate));
   }
 
@@ -1119,86 +599,98 @@ class FootballApi {
     DateTime? dateFrom,
     DateTime? dateTo,
     void Function(List<CompetitionMatches> groups)? onPrimaryReady,
-    void Function(List<CompetitionMatches> groups)? onAdditionalReady,
   }) async {
-    final uniqueCodes = codes.toSet().toList();
-    if (uniqueCodes.isEmpty) return const [];
-    final rangeStart = dateFrom ?? date ?? TouchlineTime.todayInJakarta();
-    final rangeEnd = dateTo ?? date ?? TouchlineTime.todayInJakarta();
-    final isRange = dateFrom != null || dateTo != null;
-    final apiCodes = uniqueCodes
-        .where((code) => !competitionForCode(code).providerOnly)
+    final uniqueCodes = codes
+        .where((code) => config.competitions.any((item) => item.code == code))
+        .toSet()
         .toList();
+    if (uniqueCodes.isEmpty) return const [];
+    final from = dateFrom ?? date ?? TouchlineTime.todayInJakarta();
+    final to = dateTo ?? date ?? TouchlineTime.todayInJakarta();
+    final isRange = dateFrom != null || dateTo != null;
+    final queryFrom = TouchlineTime.calendarDate(from)
+        .subtract(const Duration(days: 1));
+    final queryTo = TouchlineTime.calendarDate(to).add(const Duration(days: 1));
     final groups = <String, CompetitionMatches>{
       for (final code in uniqueCodes) code: CompetitionMatches(code, const []),
     };
-    final noProviderKey = _apiFootballToken.isEmpty && !_hasSportMonksProvider;
-    final additionalFuture = noProviderKey
-        ? Future.value((matches: const <Match>[], error: null))
-        : _additionalFixtures(rangeStart, rangeEnd);
-
-    if (apiCodes.length > 1) {
-      try {
-        final combinedKey = _matchesForCompetitionsPath(
-          apiCodes,
-          rangeStart,
-          rangeEnd,
+    if (uniqueCodes.length > 1) {
+      final matchesByCode = <String, Map<int, Match>>{
+        for (final code in uniqueCodes) code: <int, Match>{},
+      };
+      final failuresByCode = <String, ApiFailure>{};
+      for (final window in _matchDateWindows(queryFrom, queryTo)) {
+        try {
+          final path = _matchesForCompetitionsPath(
+            uniqueCodes,
+            window.from,
+            window.to,
+          );
+          final data = await _get(
+            path,
+            const Duration(minutes: 15),
+          ) as Map<String, dynamic>;
+          final snapshot = snapshotFor(path);
+          if (snapshot != null) {
+            for (final code in uniqueCodes) {
+              _snapshotAliases[matchesKey(code, date: from)] = snapshot;
+            }
+          }
+          final start = TouchlineTime.calendarDate(from);
+          final end = TouchlineTime.calendarDate(to)
+              .add(const Duration(days: 1));
+          for (final raw
+              in (data['matches'] as List<dynamic>? ?? [])
+                  .whereType<Map<String, dynamic>>()) {
+            final match = Match.fromJson(raw);
+            final code = match.competitionCode;
+            final local = TouchlineTime.calendarDate(
+              TouchlineTime.jakartaDate(match.utcDate),
+            );
+            if (code != null &&
+                matchesByCode.containsKey(code) &&
+                !local.isBefore(start) &&
+                local.isBefore(end)) {
+              matchesByCode[code]![match.id] = match;
+            }
+          }
+        } on ApiFailure catch (error) {
+          for (final code in uniqueCodes) {
+            failuresByCode[code] = error;
+          }
+        } catch (error) {
+          final failure = ApiFailure('Gagal memuat semua kompetisi: $error');
+          for (final code in uniqueCodes) {
+            failuresByCode[code] = failure;
+          }
+        }
+        final partial = List<CompetitionMatches>.unmodifiable(
+          uniqueCodes.map(
+            (code) => CompetitionMatches(
+              code,
+              matchesByCode[code]!.values.toList()
+                ..sort((a, b) => a.utcDate.compareTo(b.utcDate)),
+              error: failuresByCode[code],
+            ),
+          ),
         );
-        final data = await _get(
-          combinedKey,
-          const Duration(minutes: 15),
-        ) as Map<String, dynamic>;
-        final combinedSnapshot = snapshotFor(combinedKey);
-        if (combinedSnapshot != null) {
-          for (final code in apiCodes) {
-            final aliasKey = isRange
-                ? _matchesRangePath(code, rangeStart, rangeEnd)
-                : _matchesPath(code, rangeStart);
-            _snapshotAliases[aliasKey] = combinedSnapshot;
-          }
-        }
-        final localStart = TouchlineTime.calendarDate(rangeStart);
-        final localEnd = TouchlineTime.calendarDate(rangeEnd)
-            .add(const Duration(days: 1));
-        final allMatches =
-            ((data['matches'] as List<dynamic>?) ?? [])
-                .whereType<Map<String, dynamic>>()
-                .map(Match.fromJson)
-                .where((match) {
-                  final local = TouchlineTime.calendarDate(
-                    TouchlineTime.jakartaDate(match.utcDate),
-                  );
-                  return !local.isBefore(localStart) &&
-                      local.isBefore(localEnd);
-                })
-                .toList()
-              ..sort((a, b) => a.utcDate.compareTo(b.utcDate));
-        for (final match in allMatches) {
-          final code = match.competitionCode;
-          if (code != null && groups.containsKey(code)) {
-            groups[code] = CompetitionMatches(code, [
-              ...groups[code]!.matches,
-              match,
-            ]);
-          }
-        }
-      } on ApiFailure catch (error) {
-        for (final code in apiCodes) {
-          groups[code] = CompetitionMatches(code, const [], error: error);
-        }
-      } catch (error) {
-        final failure = ApiFailure('Gagal memuat semua kompetisi: $error');
-        for (final code in apiCodes) {
-          groups[code] = CompetitionMatches(code, const [], error: failure);
-        }
+        onPrimaryReady?.call(partial);
       }
-    } else if (apiCodes.length == 1) {
-      final code = apiCodes.single;
+      for (final code in uniqueCodes) {
+        groups[code] = CompetitionMatches(
+          code,
+          matchesByCode[code]!.values.toList()
+            ..sort((a, b) => a.utcDate.compareTo(b.utcDate)),
+          error: failuresByCode[code],
+        );
+      }
+    } else {
+      final code = uniqueCodes.single;
       try {
         groups[code] = CompetitionMatches(
           code,
           isRange
-              ? await matchesInRange(code, rangeStart, rangeEnd)
+              ? await matchesInRange(code, from, to)
               : await matches(code, date: date),
         );
       } on ApiFailure catch (error) {
@@ -1211,135 +703,12 @@ class FootballApi {
         );
       }
     }
-
-    // Let screens render Football-Data.org's primary result before slower,
-    // optional provider requests finish. The returned Future still resolves
-    // with fully merged Liga 1 fixtures and cross-provider enrichment.
-    if (onPrimaryReady != null) {
-      onPrimaryReady(
-        List<CompetitionMatches>.unmodifiable(
-          uniqueCodes.map((code) {
-            if (code == 'ID1' && !noProviderKey) {
-              return CompetitionMatches(code, const [], isLoading: true);
-            }
-            if (code == 'ID1' && noProviderKey) {
-              return CompetitionMatches(
-                code,
-                const [],
-                error: const ApiFailure(
-                  'Liga 1 memerlukan API_FOOTBALL_API_KEY atau SPORTMONKS_API_KEY.',
-                  kind: ApiFailureKind.configuration,
-                ),
-              );
-            }
-            return groups[code]!;
-          }),
-        ),
-      );
-    }
-
-    Future<List<CompetitionMatches>> finishWithAdditional() async {
-      final additional = await additionalFuture;
-      final matchesByCode = <String, List<Match>>{
-        for (final code in uniqueCodes) code: groups[code]!.matches.toList(),
-      };
-      for (final code in apiCodes) {
-        matchesByCode[code] = matchesByCode[code]!.map((match) {
-          var merged = match;
-          for (final candidate in additional.matches) {
-            if (_sameFixture(match, candidate)) {
-              merged = _enrichMatch(merged, candidate);
-            }
-          }
-          return merged;
-        }).toList();
-      }
-      if (matchesByCode.containsKey('ID1')) {
-        final availableLiga1 =
-            additional.matches
-                .where((match) => match.competitionCode == 'ID1')
-                .toList()
-              ..sort((a, b) => a.utcDate.compareTo(b.utcDate));
-        for (final match in availableLiga1) {
-          if (!matchesByCode['ID1']!.any((item) => _sameFixture(item, match))) {
-            matchesByCode['ID1']!.add(match);
-          }
-        }
-      }
-
-      return uniqueCodes.map((code) {
-        final error =
-            groups[code]!.error ??
-            (code == 'ID1' && noProviderKey
-                ? const ApiFailure(
-                    'Liga 1 memerlukan API_FOOTBALL_API_KEY atau SPORTMONKS_API_KEY.',
-                    kind: ApiFailureKind.configuration,
-                  )
-                : code == 'ID1' && matchesByCode[code]!.isEmpty
-                ? additional.error
-                : null);
-        return CompetitionMatches(code, matchesByCode[code]!, error: error);
-      }).toList();
-    }
-
-    if (onAdditionalReady != null && !noProviderKey) {
-      final fullResult = finishWithAdditional();
-      unawaited(
-        fullResult.then<void>(onAdditionalReady).catchError((Object _) {}),
-      );
-      return uniqueCodes.map((code) {
-        if (code == 'ID1') {
-          return CompetitionMatches(code, const [], isLoading: true);
-        }
-        return groups[code]!;
-      }).toList();
-    }
-    return finishWithAdditional();
+    final result = List<CompetitionMatches>.unmodifiable(
+      uniqueCodes.map((code) => groups[code]!),
+    );
+    if (uniqueCodes.length <= 1) onPrimaryReady?.call(result);
+    return result;
   }
-
-  bool _sameFixture(Match a, Match b) {
-    String normalize(String value) => value
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
-        .replaceAll(
-          RegExp(r'\b(ca|cd|ud|sd|rcd|fc|cf|sc|ac|club|football|the)\b'),
-          '',
-        )
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-
-    if (a.competitionCode != null &&
-        b.competitionCode != null &&
-        a.competitionCode != b.competitionCode) {
-      return false;
-    }
-    if (a.source == b.source &&
-        a.sourceId != null &&
-        b.sourceId != null &&
-        a.sourceId != b.sourceId) {
-      return false;
-    }
-    return normalize(a.home) == normalize(b.home) &&
-        normalize(a.away) == normalize(b.away) &&
-        a.utcDate.difference(b.utcDate).abs() <= const Duration(minutes: 15);
-  }
-
-  Match _enrichMatch(Match primary, Match additional) => primary.copyWith(
-    homeScore: additional.homeScore,
-    awayScore: additional.awayScore,
-    status:
-        primary.status == 'SCHEDULED' &&
-            additional.status != 'SCHEDULED' &&
-            additional.status != 'TIMED'
-        ? additional.status
-        : null,
-    homeCrest: additional.homeCrest,
-    awayCrest: additional.awayCrest,
-    venue: additional.venue,
-    competitionEmblem: additional.competitionEmblem,
-    events: additional.events.isEmpty ? null : additional.events,
-    eventsWarning: additional.eventsWarning,
-  );
 
   Future<void> refreshMatchesForCompetitions(
     Iterable<String> codes, {
@@ -1347,29 +716,39 @@ class FootballApi {
     DateTime? dateFrom,
     DateTime? dateTo,
   }) async {
-    final uniqueCodes = codes.toSet().toList();
-    final rangeStart = dateFrom ?? date ?? TouchlineTime.todayInJakarta();
-    final rangeEnd = dateTo ?? date ?? TouchlineTime.todayInJakarta();
-    await _invalidateAdditionalFixtures(rangeStart, rangeEnd);
-    final apiCodes = uniqueCodes
-        .where((code) => !competitionForCode(code).providerOnly)
+    final uniqueCodes = codes
+        .where((code) => config.competitions.any((item) => item.code == code))
+        .toSet()
         .toList();
-    if (apiCodes.length > 1) {
-      final key = _matchesForCompetitionsPath(apiCodes, rangeStart, rangeEnd);
-      _cache.remove(key);
-      _savedAt.remove(key);
-      _cachedKeys.remove(key);
-      _staleKeys.remove(key);
+    final from = dateFrom ?? date ?? TouchlineTime.todayInJakarta();
+    final to = dateTo ?? date ?? TouchlineTime.todayInJakarta();
+    final queryFrom = TouchlineTime.calendarDate(from)
+        .subtract(const Duration(days: 1));
+    final queryTo = TouchlineTime.calendarDate(to).add(const Duration(days: 1));
+    final windows = _matchDateWindows(queryFrom, queryTo);
+    if (uniqueCodes.length > 1) {
+      for (final window in windows) {
+        final key = _matchesForCompetitionsPath(
+          uniqueCodes,
+          window.from,
+          window.to,
+        );
+        _cache.remove(key);
+        _savedAt.remove(key);
+        _cachedKeys.remove(key);
+        _staleKeys.remove(key);
+        await _storage.invalidateCache(key);
+      }
       _snapshotAliases.removeWhere(
-        (alias, _) => apiCodes.any(
+        (alias, _) => uniqueCodes.any(
           (code) => alias.startsWith('competitions/$code/matches'),
         ),
       );
-      await _storage.invalidateCache(key);
-    } else {
-      for (final code in apiCodes) {
+    } else if (uniqueCodes.length == 1) {
+      final code = uniqueCodes.single;
+      for (final window in windows) {
         final key = dateFrom != null || dateTo != null
-            ? _matchesRangePath(code, rangeStart, rangeEnd)
+            ? _matchesRangePath(code, window.from, window.to)
             : _matchesPath(code, date ?? TouchlineTime.todayInJakarta());
         _cache.remove(key);
         _savedAt.remove(key);
@@ -1378,21 +757,18 @@ class FootballApi {
         await _storage.invalidateCache(key);
       }
     }
-    await matchesForCompetitions(
-      uniqueCodes,
-      date: date,
-      dateFrom: dateFrom,
-      dateTo: dateTo,
-    );
+    if (uniqueCodes.isNotEmpty) {
+      await matchesForCompetitions(
+        uniqueCodes,
+        date: date,
+        dateFrom: dateFrom,
+        dateTo: dateTo,
+      );
+    }
   }
 
   Future<List<Team>> teams(String code, {int? season}) async {
-    if (competitionForCode(code).providerOnly) {
-      throw const ApiFailure(
-        'Daftar klub Liga 1 belum disediakan oleh API pertandingan tambahan.',
-        kind: ApiFailureKind.restricted,
-      );
-    }
+    _requireSupportedCompetition(code);
     if (_restricted.isEmpty) {
       _restricted.addAll(await _storage.readRestricted());
     }
@@ -1413,13 +789,33 @@ class FootballApi {
         .toList();
   }
 
-  Future<List<Scorer>> scorers(String code, {int? season}) async {
-    if (competitionForCode(code).providerOnly) {
-      throw const ApiFailure(
-        'Top scorer Liga 1 belum disediakan oleh API pertandingan tambahan.',
-        kind: ApiFailureKind.restricted,
-      );
+  Future<List<Match>> teamMatches(
+    int teamId, {
+    required DateTime dateFrom,
+    required DateTime dateTo,
+  }) async {
+    if (teamId <= 0 || dateTo.isBefore(dateFrom)) {
+      throw const ApiFailure('Klub atau rentang tanggal kuis tidak valid.');
     }
+    final path =
+        'teams/$teamId/matches?${Uri(queryParameters: {'dateFrom': TouchlineTime.datePart(dateFrom), 'dateTo': TouchlineTime.datePart(dateTo), 'limit': '100'}).query}';
+    final data =
+        await _get(path, const Duration(minutes: 15)) as Map<String, dynamic>;
+    return ((data['matches'] as List<dynamic>?) ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(Match.fromJson)
+        .where(
+          (match) =>
+              match.finished &&
+              match.homeScore != null &&
+              match.awayScore != null,
+        )
+        .toList()
+      ..sort((a, b) => b.utcDate.compareTo(a.utcDate));
+  }
+
+  Future<List<Scorer>> scorers(String code, {int? season}) async {
+    _requireSupportedCompetition(code);
     if (_restricted.isEmpty) {
       _restricted.addAll(await _storage.readRestricted());
     }
@@ -1451,125 +847,28 @@ class FootballApi {
     return Match.fromJson((data['match'] as Map<String, dynamic>?) ?? data);
   }
 
-  Future<Match> matchDetails(int id, {bool refresh = false}) async {
-    final primary = refresh ? await refreshMatch(id) : await match(id);
-    return _withProviderEvents(primary, refresh: refresh);
+  Future<List<Match>> matchHeadToHead(int id) async {
+    final data = await _get(
+      'matches/$id/head2head',
+      const Duration(hours: 12),
+    ) as Map<String, dynamic>;
+    return ((data['matches'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(Match.fromJson)
+        .where((match) => match.homeScore != null && match.awayScore != null)
+        .toList()
+      ..sort((a, b) => b.utcDate.compareTo(a.utcDate));
   }
 
-  Future<Match> _withProviderEvents(
-    Match primary, {
-    required bool refresh,
-  }) async {
-    if (primary.events.isNotEmpty ||
-        (_apiFootballToken.isEmpty && !_hasSportMonksProvider)) {
-      return primary;
-    }
+  Future<Map<String, dynamic>> playerDetails(int id) async =>
+      await _get('persons/$id', const Duration(hours: 24))
+          as Map<String, dynamic>;
 
-    final localDate = TouchlineTime.calendarDate(
-      TouchlineTime.jakartaDate(primary.utcDate),
-    );
-    final additional = await _additionalFixtures(
-      localDate,
-      localDate,
-      refresh: refresh,
-    );
-    final candidates = additional.matches
-        .where((candidate) => _sameFixture(primary, candidate))
-        .toList();
-    final warnings = <String>[
-      if (additional.error != null) additional.error!.message,
-    ];
-    for (final candidate in candidates) {
-      try {
-        final details = await matchFor(candidate, refresh: refresh);
-        if (details.events.isNotEmpty) {
-          return _enrichMatch(primary, details);
-        }
-        final warning = details.eventsWarning;
-        if (warning != null) warnings.add(warning);
-      } on ApiFailure catch (error) {
-        warnings.add(error.message);
-      }
-    }
-    return warnings.isEmpty
-        ? primary
-        : primary.copyWith(
-            eventsWarning:
-                'Gagal memuat timeline dari API tambahan: ${warnings.first}',
-          );
-  }
+  Future<Match> matchDetails(int id, {bool refresh = false}) =>
+      refresh ? refreshMatch(id) : match(id);
 
-  Future<Match> matchFor(Match fixture, {bool refresh = false}) async {
-    if (fixture.sourceId == null || fixture.source == 'football-data') {
-      return matchDetails(fixture.id, refresh: refresh);
-    }
-    final id = fixture.sourceId!;
-    if (fixture.source == 'api-football' && _apiFootballToken.isNotEmpty) {
-      final key = 'api-football/fixtures?id=$id';
-      final uri = Uri.https('v3.football.api-sports.io', '/fixtures', {
-        'id': '$id',
-      });
-      final data = await _getAdditionalJson(key, uri, {
-        'Accept': 'application/json',
-        'x-apisports-key': _apiFootballToken,
-      }, refresh: refresh);
-      final entries = data['response'];
-      if (entries is List<dynamic> && entries.isNotEmpty) {
-        final item = entries.first;
-        if (item is Map<String, dynamic>) {
-          final fixtureMatch = Match.fromApiFootballJson(item);
-          if (fixtureMatch.events.isNotEmpty) return fixtureMatch;
-          try {
-            final eventData = await _getAdditionalJson(
-              'api-football/fixtures/events?fixture=$id',
-              Uri.https('v3.football.api-sports.io', '/fixtures/events', {
-                'fixture': '$id',
-              }),
-              {
-                'Accept': 'application/json',
-                'x-apisports-key': _apiFootballToken,
-              },
-              refresh: refresh,
-            );
-            final events = eventData['response'];
-            if (events is List<dynamic>) {
-              return fixtureMatch.copyWith(
-                events: Match.fromApiFootballJson({...item, 'events': events})
-                    .events,
-              );
-            }
-          } on ApiFailure catch (error) {
-            return fixtureMatch.copyWith(eventsWarning: error.message);
-          }
-          return fixtureMatch;
-        }
-      }
-      throw const ApiFailure(
-        'API-Football tidak menemukan detail pertandingan ini.',
-        kind: ApiFailureKind.httpStatus,
-      );
-    } else if (fixture.source == 'sportmonks' && _hasSportMonksProvider) {
-      final key = 'sportmonks/fixtures/$id';
-      final uri = _sportMonksUri('/v3/football/fixtures/$id', {
-        'include': 'participants;league.country;scores;state;venue;events;events.type;events.participant',
-      });
-      final data = await _getAdditionalJson(
-        key,
-        uri,
-        _sportMonksHeaders(),
-        refresh: refresh,
-      );
-      final item = data['data'];
-      if (item is Map<String, dynamic>) {
-        return Match.fromSportMonksJson(item);
-      }
-      throw const ApiFailure(
-        'SportMonks tidak menemukan detail pertandingan ini.',
-        kind: ApiFailureKind.httpStatus,
-      );
-    }
-    return fixture;
-  }
+  Future<Match> matchFor(Match fixture, {bool refresh = false}) =>
+      matchDetails(fixture.id, refresh: refresh);
 
   Future<Match> refreshMatch(int id) async {
     final key = 'matches/$id';

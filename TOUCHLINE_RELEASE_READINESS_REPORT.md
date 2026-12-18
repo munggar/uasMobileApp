@@ -1,3 +1,5 @@
+> Historical report: its provider/Indonesia statements describe an earlier application revision and are superseded as of 2026-12-17. The active app has only Football-Data.org integration; do not use this document as current provider/runtime status.
+
 # TOUCHLINE - Release Readiness Report
 
 Status: **PARTIAL**

@@ -228,6 +228,64 @@ class MatchEvent {
   }
 }
 
+class MatchPlayer {
+  const MatchPlayer({
+    required this.id,
+    required this.name,
+    this.position,
+    this.shirtNumber,
+  });
+
+  final int id;
+  final String name;
+  final String? position;
+  final int? shirtNumber;
+
+  factory MatchPlayer.fromJson(Map<String, dynamic> json) => MatchPlayer(
+    id: json['id'] as int? ?? 0,
+    name: json['name'] as String? ?? 'Pemain',
+    position: json['position'] as String?,
+    shirtNumber: json['shirtNumber'] as int?,
+  );
+}
+
+class MatchTeamDetails {
+  const MatchTeamDetails({
+    this.formation,
+    this.coach,
+    this.lineup = const [],
+    this.bench = const [],
+    this.statistics = const {},
+  });
+
+  final String? formation;
+  final String? coach;
+  final List<MatchPlayer> lineup;
+  final List<MatchPlayer> bench;
+  final Map<String, num> statistics;
+
+  factory MatchTeamDetails.fromJson(Map<String, dynamic> json) {
+    final coach = json['coach'] as Map<String, dynamic>?;
+    final rawStatistics = json['statistics'] as Map<String, dynamic>? ?? {};
+    return MatchTeamDetails(
+      formation: json['formation'] as String?,
+      coach: coach?['name'] as String?,
+      lineup: ((json['lineup'] as List<dynamic>?) ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(MatchPlayer.fromJson)
+          .toList(),
+      bench: ((json['bench'] as List<dynamic>?) ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(MatchPlayer.fromJson)
+          .toList(),
+      statistics: {
+        for (final entry in rawStatistics.entries)
+          if (entry.value is num) entry.key: entry.value as num,
+      },
+    );
+  }
+}
+
 class Match {
   const Match({
     required this.id,
@@ -249,8 +307,14 @@ class Match {
     this.goals = const [],
     this.events = const [],
     this.eventsWarning,
-    this.source = 'football-data',
-    this.sourceId,
+    this.minute,
+    this.injuryTime,
+    this.halfTimeHomeScore,
+    this.halfTimeAwayScore,
+    this.attendance,
+    this.lastUpdated,
+    this.homeDetails = const MatchTeamDetails(),
+    this.awayDetails = const MatchTeamDetails(),
   });
   final int id;
   final DateTime utcDate;
@@ -264,11 +328,16 @@ class Match {
       group,
       competitionEmblem;
   final int? homeScore, awayScore, matchday;
+  final int? minute,
+      injuryTime,
+      halfTimeHomeScore,
+      halfTimeAwayScore,
+      attendance;
+  final DateTime? lastUpdated;
+  final MatchTeamDetails homeDetails, awayDetails;
   final List<Map<String, dynamic>> goals;
   final List<MatchEvent> events;
   final String? eventsWarning;
-  final String source;
-  final int? sourceId;
 
   Match copyWith({
     int? homeScore,
@@ -280,6 +349,10 @@ class Match {
     String? competitionEmblem,
     List<MatchEvent>? events,
     String? eventsWarning,
+    int? minute,
+    int? injuryTime,
+    MatchTeamDetails? homeDetails,
+    MatchTeamDetails? awayDetails,
   }) => Match(
     id: id,
     utcDate: utcDate,
@@ -300,8 +373,14 @@ class Match {
     goals: goals,
     events: events ?? this.events,
     eventsWarning: eventsWarning ?? this.eventsWarning,
-    source: source,
-    sourceId: sourceId,
+    minute: minute ?? this.minute,
+    injuryTime: injuryTime ?? this.injuryTime,
+    halfTimeHomeScore: halfTimeHomeScore,
+    halfTimeAwayScore: halfTimeAwayScore,
+    attendance: attendance,
+    lastUpdated: lastUpdated,
+    homeDetails: homeDetails ?? this.homeDetails,
+    awayDetails: awayDetails ?? this.awayDetails,
   );
   bool get live => const {
     'IN_PLAY',
@@ -327,6 +406,7 @@ class Match {
     final away = json['awayTeam'] as Map<String, dynamic>? ?? {};
     final score = json['score'] as Map<String, dynamic>? ?? {};
     final full = score['fullTime'] as Map<String, dynamic>? ?? {};
+    final half = score['halfTime'] as Map<String, dynamic>? ?? {};
     final comp = json['competition'] as Map<String, dynamic>? ?? {};
     final goals = json['goals'] as List<dynamic>? ?? [];
     final bookings = json['bookings'] as List<dynamic>? ?? [];
@@ -368,276 +448,14 @@ class Match {
       group: json['group'] as String?,
       goals: goals.whereType<Map<String, dynamic>>().toList(),
       events: events,
-    );
-  }
-
-  factory Match.fromApiFootballJson(Map<String, dynamic> json) {
-    final fixture = json['fixture'] as Map<String, dynamic>? ?? {};
-    final teams = json['teams'] as Map<String, dynamic>? ?? {};
-    final home = teams['home'] as Map<String, dynamic>? ?? {};
-    final away = teams['away'] as Map<String, dynamic>? ?? {};
-    final league = json['league'] as Map<String, dynamic>? ?? {};
-    final goals = json['goals'] as Map<String, dynamic>? ?? {};
-    final fullTime =
-        (json['score'] as Map<String, dynamic>?)?['fulltime']
-            as Map<String, dynamic>? ??
-        const <String, dynamic>{};
-    final fixtureId = fixture['id'] as int? ?? 0;
-    final leagueId = league['id'] as int?;
-    final scoreHome = fullTime['home'] as int? ?? goals['home'] as int?;
-    final scoreAway = fullTime['away'] as int? ?? goals['away'] as int?;
-    final events = _apiFootballEvents(json['events']);
-    return Match(
-      id: fixtureId,
-      sourceId: fixtureId,
-      source: 'api-football',
-      utcDate: _providerDate(fixture['date'] as String?),
-      status: _apiFootballStatus(
-        (fixture['status'] as Map<String, dynamic>?)?['short'] as String?,
-      ),
-      home: home['name'] as String? ?? 'Tuan rumah',
-      away: away['name'] as String? ?? 'Tim tamu',
-      homeCrest: home['logo'] as String?,
-      awayCrest: away['logo'] as String?,
-      homeScore: scoreHome,
-      awayScore: scoreAway,
-      competition: league['name'] as String?,
-      competitionCode: leagueId == apiFootballIndonesiaLiga1Id ? 'ID1' : null,
-      matchday: null,
-      venue: (fixture['venue'] as Map<String, dynamic>?)?['name'] as String?,
-      competitionEmblem: league['logo'] as String?,
-      events: events,
-    );
-  }
-
-  factory Match.fromSportMonksJson(Map<String, dynamic> json) {
-    final participants =
-        (json['participants'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .toList() ??
-        const <Map<String, dynamic>>[];
-    final home = participants.firstWhere(
-      (team) => (team['meta'] as Map<String, dynamic>?)?['location'] == 'home',
-      orElse: () => const <String, dynamic>{},
-    );
-    final away = participants.firstWhere(
-      (team) => (team['meta'] as Map<String, dynamic>?)?['location'] == 'away',
-      orElse: () => const <String, dynamic>{},
-    );
-    final league = json['league'] as Map<String, dynamic>? ?? {};
-    final country = league['country'] as Map<String, dynamic>? ?? {};
-    final scores =
-        (json['scores'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .toList() ??
-        const <Map<String, dynamic>>[];
-    Map<String, dynamic>? currentScore(String participant) {
-      final candidates = scores.where((item) {
-        final value = item['score'] as Map<String, dynamic>?;
-        return value?['participant'] == participant;
-      });
-      return candidates.cast<Map<String, dynamic>?>().firstWhere(
-        (item) => item?['description'] == 'CURRENT',
-        orElse: () => candidates.isEmpty ? null : candidates.last,
-      );
-    }
-
-    final homeScoreData =
-        currentScore('home')?['score'] as Map<String, dynamic>?;
-    final awayScoreData =
-        currentScore('away')?['score'] as Map<String, dynamic>?;
-    final id = json['id'] as int? ?? 0;
-    final isLiga1 = _isIndonesiaLiga1(
-      league['name'] as String?,
-      country['name'] as String?,
-    );
-    final state =
-        (json['state'] as Map<String, dynamic>?)?['developer_name']
-            as String? ??
-        (json['state'] as Map<String, dynamic>?)?['name'] as String?;
-    final events = _sportMonksEvents(json['events']);
-    return Match(
-      id: id,
-      sourceId: id,
-      source: 'sportmonks',
-      utcDate: _providerDate(json['starting_at'] as String?),
-      status: _sportMonksStatus(state),
-      home: home['name'] as String? ?? 'Tuan rumah',
-      away: away['name'] as String? ?? 'Tim tamu',
-      homeCrest: home['image_path'] as String?,
-      awayCrest: away['image_path'] as String?,
-      homeScore: homeScoreData?['goals'] as int?,
-      awayScore: awayScoreData?['goals'] as int?,
-      competition: league['name'] as String?,
-      competitionCode: isLiga1 ? 'ID1' : null,
-      venue: (json['venue'] as Map<String, dynamic>?)?['name'] as String?,
-      competitionEmblem: league['image_path'] as String?,
-      events: events,
+      minute: json['minute'] as int?,
+      injuryTime: json['injuryTime'] as int?,
+      halfTimeHomeScore: half['home'] as int?,
+      halfTimeAwayScore: half['away'] as int?,
+      attendance: json['attendance'] as int?,
+      lastUpdated: DateTime.tryParse(json['lastUpdated'] as String? ?? ''),
+      homeDetails: MatchTeamDetails.fromJson(home),
+      awayDetails: MatchTeamDetails.fromJson(away),
     );
   }
 }
-
-List<MatchEvent> _apiFootballEvents(Object? rawEvents) {
-  if (rawEvents is! List<dynamic>) return const [];
-  final events = <MatchEvent>[];
-  for (final event in rawEvents.whereType<Map<String, dynamic>>()) {
-    final kind = switch ((event['type'] as String?)?.toLowerCase()) {
-      'goal' => 'goal',
-      'card' => 'booking',
-      'subst' || 'substitution' => 'substitution',
-      _ => null,
-    };
-    if (kind == null) continue;
-
-    final time = event['time'] as Map<String, dynamic>? ?? const {};
-    final team = event['team'] as Map<String, dynamic>? ?? const {};
-    final player = event['player'] as Map<String, dynamic>? ?? const {};
-    final relatedPlayer = event['assist'] as Map<String, dynamic>? ?? const {};
-    final detail = (event['detail'] as String? ?? '').toLowerCase();
-    final card = switch (detail) {
-      'yellow card' => 'YELLOW',
-      'red card' => 'RED',
-      'second yellow card' => 'YELLOW_RED',
-      _ => null,
-    };
-    events.add(
-      MatchEvent(
-        type: kind,
-        minute: time['elapsed'] as int?,
-        injuryTime: time['extra'] as int?,
-        team: team['name'] as String?,
-        player: kind == 'substitution' ? null : player['name'] as String?,
-        assist: kind == 'goal' ? relatedPlayer['name'] as String? : null,
-        card: card,
-        playerOut: kind == 'substitution' ? player['name'] as String? : null,
-        playerIn: kind == 'substitution'
-            ? relatedPlayer['name'] as String?
-            : null,
-      ),
-    );
-  }
-  return _sortMatchEvents(events);
-}
-
-List<MatchEvent> _sportMonksEvents(Object? rawEvents) {
-  if (rawEvents is! List<dynamic>) return const [];
-  final events = <MatchEvent>[];
-  for (final event in rawEvents.whereType<Map<String, dynamic>>()) {
-    final rawType = event['type'];
-    final typeData = rawType is Map<String, dynamic>
-        ? rawType
-        : const <String, dynamic>{};
-    final typeName =
-        (typeData['code'] as String? ??
-                typeData['developer_name'] as String? ??
-                typeData['name'] as String? ??
-                (rawType is String ? rawType : null) ??
-                '')
-            .toLowerCase()
-            .replaceAll(RegExp(r'[^a-z]'), '');
-    final typeId = event['type_id'] as int?;
-    final kind = switch (typeId) {
-      14 || 15 || 16 || 23 => 'goal',
-      18 => 'substitution',
-      19 || 20 || 21 => 'booking',
-      _ => switch (typeName) {
-        'goal' || 'owngoal' || 'penalty' || 'penaltyshootoutgoal' => 'goal',
-        'substitution' => 'substitution',
-        'yellowcard' || 'redcard' || 'yellowredcard' => 'booking',
-        _ => null,
-      },
-    };
-    if (kind == null) continue;
-
-    final participant =
-        event['participant'] as Map<String, dynamic>? ?? const {};
-    final player = event['player'] as Map<String, dynamic>? ?? const {};
-    final relatedPlayer =
-        event['relatedPlayer'] as Map<String, dynamic>? ?? const {};
-    final detail = (typeData['code'] as String? ?? typeName).toLowerCase();
-    final card = switch (typeId) {
-      19 => 'YELLOW',
-      20 => 'RED',
-      21 => 'YELLOW_RED',
-      _ => switch (detail.replaceAll(RegExp(r'[^a-z]'), '')) {
-        'yellowcard' => 'YELLOW',
-        'redcard' => 'RED',
-        'yellowredcard' => 'YELLOW_RED',
-        _ => null,
-      },
-    };
-    events.add(
-      MatchEvent(
-        type: kind,
-        minute: event['minute'] as int?,
-        injuryTime: event['extra_minute'] as int?,
-        team:
-            event['participant_name'] as String? ??
-            participant['name'] as String?,
-        player: kind == 'substitution'
-            ? null
-            : event['player_name'] as String? ?? player['name'] as String?,
-        assist: kind == 'goal'
-            ? event['related_player_name'] as String? ??
-                  relatedPlayer['name'] as String?
-            : null,
-        card: card,
-        playerOut: kind == 'substitution'
-            ? event['player_name'] as String? ?? player['name'] as String?
-            : null,
-        playerIn: kind == 'substitution'
-            ? event['related_player_name'] as String? ??
-                  relatedPlayer['name'] as String?
-            : null,
-      ),
-    );
-  }
-  return _sortMatchEvents(events);
-}
-
-List<MatchEvent> _sortMatchEvents(List<MatchEvent> events) =>
-    events..sort((a, b) {
-      final minuteOrder = (a.minute ?? 0).compareTo(b.minute ?? 0);
-      if (minuteOrder != 0) return minuteOrder;
-      return (a.injuryTime ?? 0).compareTo(b.injuryTime ?? 0);
-    });
-
-const apiFootballIndonesiaLiga1Id = 274;
-
-DateTime _providerDate(String? value) {
-  if (value == null || value.isEmpty) {
-    return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-  }
-  final hasTimezone =
-      value.endsWith('Z') || RegExp(r'[+-]\d{2}:\d{2}$').hasMatch(value);
-  return DateTime.tryParse(hasTimezone ? value : '${value}Z') ??
-      DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-}
-
-String _apiFootballStatus(String? status) => switch (status) {
-  'NS' || 'TBD' => 'SCHEDULED',
-  '1H' || '2H' || 'ET' || 'P' || 'LIVE' => 'IN_PLAY',
-  'HT' || 'BT' => 'PAUSED',
-  'FT' || 'AET' || 'PEN' => 'FINISHED',
-  'PST' => 'POSTPONED',
-  'CANC' => 'CANCELLED',
-  'ABD' => 'ABANDONED',
-  'SUSP' => 'SUSPENDED',
-  _ => status ?? 'UNKNOWN',
-};
-
-String _sportMonksStatus(String? status) => switch (status?.toUpperCase()) {
-  'NS' || 'NOT STARTED' => 'SCHEDULED',
-  'INPLAY' || 'LIVE' || '1ST HALF' || '2ND HALF' => 'IN_PLAY',
-  'HT' || 'HALF TIME' => 'PAUSED',
-  'FT' || 'AET' || 'PEN' || 'FINISHED' => 'FINISHED',
-  'POSTPONED' || 'PST' => 'POSTPONED',
-  'CANCELLED' || 'CANC' => 'CANCELLED',
-  'ABANDONED' || 'ABD' => 'ABANDONED',
-  'SUSPENDED' || 'SUSP' => 'SUSPENDED',
-  _ => status?.toUpperCase() ?? 'UNKNOWN',
-};
-
-bool _isIndonesiaLiga1(String? league, String? country) =>
-    league?.toLowerCase().contains('liga 1') == true &&
-    country?.toLowerCase() == 'indonesia';

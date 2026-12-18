@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'core/config/competitions.dart';
 import 'core/config/touchline_theme.dart';
@@ -9,14 +9,18 @@ import 'data/models/football.dart';
 import 'data/models/competition_matches.dart';
 import 'data/services/football_api.dart';
 import 'data/services/local_store.dart';
+import 'data/services/match_statistics_repository.dart';
 import 'features/favorites/favorite_store.dart';
 import 'features/search/search_page.dart';
 import 'features/account/account_controller.dart';
 import 'features/account/account_page.dart';
+import 'features/account/profile_page.dart';
+import 'features/arena/arena_page.dart';
 import 'shared/widgets/motion.dart';
 import 'shared/widgets/loading_skeleton.dart';
 import 'shared/widgets/competition_logo.dart';
 import 'shared/widgets/team_logo.dart';
+import 'shared/widgets/app_toast.dart';
 
 export 'core/config/ball.dart' show Ball;
 export 'features/search/search_page.dart' show SearchPage;
@@ -68,6 +72,7 @@ class _TouchlineAppState extends State<TouchlineApp>
   Widget build(BuildContext context) => MaterialApp(
     title: 'TOUCHLINE',
     debugShowCheckedModeBanner: false,
+    scrollBehavior: MaterialScrollBehavior().copyWith(scrollbars: false),
     themeAnimationDuration: _reduceMotion
         ? Duration.zero
         : AppMotion.themeChange,
@@ -75,10 +80,21 @@ class _TouchlineAppState extends State<TouchlineApp>
     themeMode: mode,
     theme: _theme(TouchlineTheme.light, Brightness.light),
     darkTheme: _theme(TouchlineTheme.dark, Brightness.dark),
-    home: Shell(
-      mode: mode,
-      account: account,
-      onTheme: (value) => setState(() => mode = value),
+    home: AnimatedBuilder(
+      animation: account,
+      builder: (context, _) {
+        if (!account.initialized) {
+          return const _AccountStartupScreen();
+        }
+        if (!account.hasActiveSession) {
+          return AccountPage(account: account);
+        }
+        return Shell(
+          mode: mode,
+          account: account,
+          onTheme: (value) => setState(() => mode = value),
+        );
+      },
     ),
   );
 
@@ -340,6 +356,34 @@ class _TouchlineAppState extends State<TouchlineApp>
   );
 }
 
+class _AccountStartupScreen extends StatelessWidget {
+  const _AccountStartupScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = TouchlineTheme.of(context);
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.sports_soccer, size: 38, color: tokens.accent),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: tokens.accentSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class Shell extends StatefulWidget {
   const Shell({
     super.key,
@@ -415,11 +459,24 @@ class _ShellState extends State<Shell> {
         onCompetition: (i) => setState(() => selected = i + 1),
       ),
       FavoritesPage(api: api, store: favorites),
-      SettingsPage(
-        onTheme: widget.onTheme,
-        mode: widget.mode,
-        onClearCache: api.invalidateCache,
+      ProfilePage(
         account: widget.account,
+        mode: widget.mode,
+        onTheme: widget.onTheme,
+        onClearCache: api.invalidateCache,
+        onAccount: () => Navigator.of(context).push<void>(
+          TouchlinePageRoute<void>(
+            reduceMotion: AppMotion.reduced(context),
+            builder: (_) => AccountPage(account: widget.account),
+          ),
+        ),
+        onOpenArena: () => setState(() => tab = 5),
+      ),
+      ArenaPage(
+        api: api,
+        account: widget.account,
+        favorites: favorites,
+        onOpenFavorites: () => setState(() => tab = 3),
         onAccount: () => Navigator.of(context).push<void>(
           TouchlinePageRoute<void>(
             reduceMotion: AppMotion.reduced(context),
@@ -456,7 +513,12 @@ class _ShellState extends State<Shell> {
           NavigationDestination(
             icon: Icon(Icons.tune_outlined),
             selectedIcon: Icon(Icons.tune),
-            label: 'Pengaturan',
+            label: 'Profil',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.sports_kabaddi_outlined),
+            selectedIcon: Icon(Icons.sports_kabaddi),
+            label: 'Arena',
           ),
         ];
         final currentPage = AnimatedSwitcher(
@@ -577,9 +639,13 @@ class _HomePageState extends State<HomePage> {
   Timer? _dataRefreshTimer;
   final ScrollController _standingsScrollController = ScrollController();
   late Future<List<CompetitionMatches>> _matchesFuture;
+  late Future<List<CompetitionMatches>> _timelineMatchesFuture;
   List<CompetitionMatches>? _matchesPreview;
+  List<CompetitionMatches>? _timelineMatchesPreview;
   int _matchesGeneration = 0;
+  int _timelineGeneration = 0;
   bool _showingUpcomingMatches = false;
+  bool _showingTomorrowSchedule = false;
   FootballApi get api => widget.api;
   FavoriteStore get favorites => widget.favorites;
   Competition get competition => widget.competition;
@@ -587,12 +653,37 @@ class _HomePageState extends State<HomePage> {
   ValueChanged<int> get onCompetition => widget.onCompetition;
   ValueChanged<int> get onOpen => widget.onOpen;
   VoidCallback? get onSearch => widget.onSearch;
-  DateTime get date => widget.date;
   ValueChanged<DateTime> get onDate => widget.onDate;
 
   List<String> get _codes => selectedOption == 0
       ? competitions.map((item) => item.code).toList()
       : [competition.code];
+
+  Future<List<CompetitionMatches>> _dashboardRangeMatches({
+    required Iterable<String> codes,
+    required ValueChanged<List<CompetitionMatches>> onPrimaryReady,
+  }) {
+    final today = _dashboardToday;
+    return api.matchesForCompetitions(
+      codes,
+      dateFrom: today.subtract(const Duration(days: 1)),
+      dateTo: today.add(const Duration(days: 1)),
+      onPrimaryReady: onPrimaryReady,
+    );
+  }
+
+  List<CompetitionMatches> _matchesOnDate(
+    List<CompetitionMatches> groups,
+    DateTime date,
+  ) => groups.map((group) {
+    final matches = group.matches.where((match) {
+      final local = TouchlineTime.jakartaDate(match.utcDate);
+      return local.year == date.year &&
+          local.month == date.month &&
+          local.day == date.day;
+    }).toList();
+    return CompetitionMatches(group.code, matches, error: group.error);
+  }).toList();
 
   Future<List<CompetitionMatches>> _matchesRequest() async {
     final generation = ++_matchesGeneration;
@@ -609,78 +700,89 @@ class _HomePageState extends State<HomePage> {
       }
     }
 
-    var acceptingTodayUpdate = true;
-    final todayGroups = await api.matchesForCompetitions(
-      _codes,
-      date: date,
-      onPrimaryReady: preview,
-      onAdditionalReady: (groups) {
-        if (acceptingTodayUpdate) preview(groups);
-      },
+    final today = _dashboardToday;
+    final rangeGroups = await _dashboardRangeMatches(
+      codes: _codes,
+      onPrimaryReady: (groups) => preview(_matchesOnDate(groups, today)),
     );
+    final todayGroups = _matchesOnDate(rangeGroups, today);
     if (!mounted || generation != _matchesGeneration) return todayGroups;
 
-    final officialGroups = todayGroups.where(
-      (group) => !competitionForCode(group.code).providerOnly,
-    );
     final noFixturesToday =
-        officialGroups.isNotEmpty &&
-        officialGroups.every(
+        todayGroups.isNotEmpty &&
+        todayGroups.every(
           (group) => group.matches.isEmpty && group.error == null,
         );
     if (!noFixturesToday) return todayGroups;
 
-    acceptingTodayUpdate = false;
-    final start = TouchlineTime.calendarDate(date);
-    final end = start.add(const Duration(days: 4));
+    final tomorrow = today.add(const Duration(days: 1));
     setState(() {
       _showingUpcomingMatches = true;
       _matchesPreview = null;
     });
-    return api.matchesForCompetitions(
-      _codes,
-      dateFrom: start,
-      dateTo: end,
-      onPrimaryReady: preview,
-      onAdditionalReady: preview,
-    );
+    return _matchesOnDate(rangeGroups, tomorrow);
   }
 
-  DateTime get _upcomingMatchesEnd =>
-      TouchlineTime.calendarDate(date).add(const Duration(days: 4));
+  DateTime get _dashboardToday => TouchlineTime.calendarDate(widget.date);
+  DateTime get _dashboardTomorrow =>
+      _dashboardToday.add(const Duration(days: 1));
 
   @override
   void initState() {
     super.initState();
     _matchesFuture = _matchesRequest();
+    _timelineMatchesFuture = _timelineMatchesRequest();
     _scheduleDataRefresh();
   }
 
   @override
   void didUpdateWidget(covariant HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.date != widget.date ||
-        oldWidget.api != widget.api ||
-        oldWidget.selectedOption != widget.selectedOption ||
+    if (oldWidget.api != widget.api || oldWidget.date != widget.date) {
+      _matchesFuture = _matchesRequest();
+      _timelineMatchesFuture = _timelineMatchesRequest();
+    } else if (oldWidget.selectedOption != widget.selectedOption ||
         oldWidget.competition.code != widget.competition.code) {
       _matchesFuture = _matchesRequest();
     }
-    if (oldWidget.date != widget.date || oldWidget.api != widget.api) {
+    if (oldWidget.api != widget.api) {
       _scheduleDataRefresh();
     }
   }
 
   void _reloadMatches() {
-    setState(() => _matchesFuture = _matchesRequest());
+    setState(() {
+      _matchesFuture = _matchesRequest();
+      _timelineMatchesFuture = _timelineMatchesRequest();
+    });
+  }
+
+  Future<List<CompetitionMatches>> _timelineMatchesRequest() async {
+    final generation = ++_timelineGeneration;
+    _timelineMatchesPreview = null;
+    if (!api.hasApiKey) return const <CompetitionMatches>[];
+    void preview(List<CompetitionMatches> groups) {
+      if (!mounted || generation != _timelineGeneration) return;
+      if (groups.any(
+        (group) => group.matches.isNotEmpty || group.error != null,
+      )) {
+        setState(() => _timelineMatchesPreview = groups);
+      }
+    }
+
+    return _dashboardRangeMatches(
+      codes: competitions.map((item) => item.code),
+      onPrimaryReady: preview,
+    );
   }
 
   void _scheduleDataRefresh() {
     _dataRefreshTimer?.cancel();
     final now = TouchlineTime.todayInJakarta();
     if (!api.hasApiKey ||
-        date.year != now.year ||
-        date.month != now.month ||
-        date.day != now.day) {
+        _dashboardToday.year != now.year ||
+        _dashboardToday.month != now.month ||
+        _dashboardToday.day != now.day) {
       return;
     }
     _dataRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -698,7 +800,21 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) => RefreshIndicator(
     onRefresh: () async {
-      await api.refreshMatchesForCompetitions(_codes, date: date);
+      final today = _dashboardToday;
+      final from = today.subtract(const Duration(days: 1));
+      final to = today.add(const Duration(days: 1));
+      await api.refreshMatchesForCompetitions(
+        competitions.map((item) => item.code),
+        dateFrom: from,
+        dateTo: to,
+      );
+      if (selectedOption > 0) {
+        await api.refreshMatchesForCompetitions(
+          _codes,
+          dateFrom: from,
+          dateTo: to,
+        );
+      }
       if (mounted) _reloadMatches();
     },
     child: CustomScrollView(
@@ -719,7 +835,7 @@ class _HomePageState extends State<HomePage> {
                     ),
                   );
                   final matchday = Text(
-                    'PERTANDINGAN / ${_today(date)}',
+                    'PERTANDINGAN / ${_today(_dashboardToday)}',
                     style: const TextStyle(
                       fontSize: 11,
                       letterSpacing: 0,
@@ -823,6 +939,137 @@ class _HomePageState extends State<HomePage> {
                         );
                 },
               ),
+              const SizedBox(height: 22),
+              _section(
+                'ARSIP & AGENDA',
+                _showingTomorrowSchedule
+                    ? 'Jadwal besok · ${_today(_dashboardTomorrow)}'
+                    : 'Hasil kemarin · ${_today(_dashboardToday.subtract(const Duration(days: 1)))}',
+                action: _showingTomorrowSchedule ? 'Buka jadwal' : 'Buka hasil',
+                onTap: () {
+                  onDate(
+                    _showingTomorrowSchedule
+                        ? _dashboardTomorrow
+                        : _dashboardToday.subtract(const Duration(days: 1)),
+                  );
+                  onOpen(1);
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.history_rounded),
+                      label: Text('Hasil kemarin'),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.event_outlined),
+                      label: Text('Jadwal besok'),
+                    ),
+                  ],
+                  selected: {_showingTomorrowSchedule},
+                  onSelectionChanged: (selection) => setState(
+                    () => _showingTomorrowSchedule = selection.first,
+                  ),
+                ),
+              ),
+              FutureBuilder<List<CompetitionMatches>>(
+                future: api.hasApiKey ? _timelineMatchesFuture : null,
+                builder: (context, snapshot) {
+                  if (!api.hasApiKey) {
+                    return _error(context, api.missingApiKeyFailure);
+                  }
+                  final groups = snapshot.data ?? _timelineMatchesPreview;
+                  if (groups == null &&
+                      snapshot.connectionState == ConnectionState.waiting) {
+                    return const FootballSkeleton(
+                      type: FootballSkeletonType.featured,
+                      padding: EdgeInsets.zero,
+                    );
+                  }
+                  if (snapshot.hasError) return _error(context, snapshot.error);
+                  if (groups == null) {
+                    return const FootballSkeleton(
+                      type: FootballSkeletonType.featured,
+                      padding: EdgeInsets.zero,
+                    );
+                  }
+                  final failed = groups.where((group) => group.error != null);
+                  final allFailed =
+                      groups.isNotEmpty && failed.length == groups.length;
+                  if (allFailed) {
+                    return _partialFailure(failed.first.error!, () async {
+                      final today = _dashboardToday;
+                      await api.refreshMatchesForCompetitions(
+                        competitions.map((item) => item.code),
+                        dateFrom: today.subtract(const Duration(days: 1)),
+                        dateTo: today.add(const Duration(days: 1)),
+                      );
+                      if (mounted) _reloadMatches();
+                    });
+                  }
+                  final allMatches = groups
+                      .expand((group) => group.matches)
+                      .toList();
+                  final selectedDay = _showingTomorrowSchedule
+                      ? _dashboardTomorrow
+                      : _dashboardToday.subtract(const Duration(days: 1));
+                  final selected =
+                      allMatches
+                          .where(
+                            (match) =>
+                                TouchlineTime.isCalendarDate(
+                                  match.utcDate,
+                                  selectedDay,
+                                ) &&
+                                (_showingTomorrowSchedule
+                                    ? match.status == 'SCHEDULED' ||
+                                          match.status == 'TIMED'
+                                    : match.finished),
+                          )
+                          .toList()
+                        ..sort(
+                          (a, b) => _showingTomorrowSchedule
+                              ? a.utcDate.compareTo(b.utcDate)
+                              : b.utcDate.compareTo(a.utcDate),
+                        );
+                  if (selected.isEmpty) {
+                    return _Empty(
+                      label: failed.isNotEmpty
+                          ? 'Data liga belum dapat dimuat dari API.'
+                          : _showingTomorrowSchedule
+                          ? 'Belum ada jadwal pertandingan untuk besok.'
+                          : 'Tidak ada hasil selesai dari kemarin.',
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (failed.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Sebagian kompetisi belum tersedia dari API.',
+                            style: TextStyle(
+                              color: TouchlineTheme.of(context)
+                                  .contentSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      _FeaturedCarousel(
+                        matches: selected,
+                        onOpenMatch: (match) =>
+                            _openMatchFixture(context, api, match),
+                      ),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: 28),
               Row(
                 children: [
@@ -870,29 +1117,18 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 22),
               _section(
-                _showingUpcomingMatches ? 'JADWAL BERIKUTNYA' : 'HARI INI',
+                _showingUpcomingMatches ? 'JADWAL BESOK' : 'HARI INI',
                 _showingUpcomingMatches
-                    ? 'Laga 5 hari mendatang'
-                    : 'Jadwal & hasil',
+                    ? 'Laga besok'
+                    : 'Jadwal & hasil hari ini',
                 action: _showingUpcomingMatches
                     ? 'Buka jadwal'
                     : 'Semua pertandingan',
-                onTap: () async {
+                onTap: () {
                   if (_showingUpcomingMatches) {
-                    final groups = await _matchesFuture;
-                    if (!mounted) return;
-                    final firstMatch =
-                        groups
-                            .expand((group) => group.matches)
-                            .map(
-                              (match) =>
-                                  TouchlineTime.jakartaDate(match.utcDate),
-                            )
-                            .toList()
-                          ..sort();
-                    if (firstMatch.isNotEmpty) {
-                      onDate(TouchlineTime.calendarDate(firstMatch.first));
-                    }
+                    onDate(_dashboardTomorrow);
+                  } else {
+                    onDate(_dashboardToday);
                   }
                   onOpen(1);
                 },
@@ -924,32 +1160,19 @@ class _HomePageState extends State<HomePage> {
                       .where((group) => group.matches.isNotEmpty)
                       .toList();
                   final officialErrors = groups
-                      .where(
-                        (group) =>
-                            !competitionForCode(group.code).providerOnly &&
-                            group.error != null,
-                      )
+                      .where((group) => group.error != null)
                       .toList();
                   if (withMatches.isEmpty &&
                       officialErrors.isNotEmpty &&
-                      officialErrors.length ==
-                          groups
-                              .where(
-                                (group) =>
-                                    !competitionForCode(group.code)
-                                        .providerOnly,
-                              )
-                              .length) {
+                      officialErrors.length == groups.length) {
                     return _partialFailure(
                       officialErrors.first.error!,
                       () async {
                         await api.refreshMatchesForCompetitions(
                           _codes,
-                          date: _showingUpcomingMatches ? null : date,
-                          dateFrom: _showingUpcomingMatches ? date : null,
-                          dateTo: _showingUpcomingMatches
-                              ? _upcomingMatchesEnd
-                              : null,
+                          date: _showingUpcomingMatches
+                              ? _dashboardTomorrow
+                              : _dashboardToday,
                         );
                         if (mounted) _reloadMatches();
                       },
@@ -959,7 +1182,7 @@ class _HomePageState extends State<HomePage> {
                       !groups.any((group) => group.isLoading) &&
                       groups.every((g) => g.error == null)) {
                     return const _Empty(
-                      label: 'API tidak mengembalikan jadwal untuk hari ini maupun 4 hari ke depan.',
+                      label: 'API tidak mengembalikan jadwal untuk hari ini maupun besok.',
                     );
                   }
                   return Column(
@@ -974,11 +1197,9 @@ class _HomePageState extends State<HomePage> {
                             _partialFailure(group.error!, () async {
                               await api.refreshMatchesForCompetitions(
                                 [group.code],
-                                date: _showingUpcomingMatches ? null : date,
-                                dateFrom: _showingUpcomingMatches ? date : null,
-                                dateTo: _showingUpcomingMatches
-                                    ? _upcomingMatchesEnd
-                                    : null,
+                                date: _showingUpcomingMatches
+                                    ? _dashboardTomorrow
+                                    : _dashboardToday,
                               );
                               if (mounted) setState(() {});
                             }),
@@ -994,7 +1215,7 @@ class _HomePageState extends State<HomePage> {
                                     ),
                                   ),
                                   SizedBox(width: 9),
-                                  Text('Memuat jadwal Liga 1…'),
+                                  Text('Memuat jadwal pertandingan…'),
                                 ],
                               ),
                             ),
@@ -1032,32 +1253,28 @@ class _HomePageState extends State<HomePage> {
                     final cardWidth = constraints.maxWidth >= 720
                         ? 340.0
                         : 304.0;
-                    return Scrollbar(
+                    return ListView.separated(
                       controller: _standingsScrollController,
-                      thumbVisibility: constraints.maxWidth >= 720,
-                      child: ListView.separated(
-                        controller: _standingsScrollController,
-                        key: const ValueKey('home-all-league-standings'),
-                        scrollDirection: Axis.horizontal,
-                        itemCount: competitions.length,
-                        padding: const EdgeInsets.only(right: 8, bottom: 8),
-                        separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (context, index) {
-                          final item = competitions[index];
-                          return SizedBox(
-                            width: cardWidth,
-                            child: _HomeStandingsCard(
-                              key: ValueKey('home-standings-${item.code}'),
-                              api: api,
-                              competition: item,
-                              onViewFull: () {
-                                onCompetition(index + 1);
-                                onOpen(2);
-                              },
-                            ),
-                          );
-                        },
-                      ),
+                      key: const ValueKey('home-all-league-standings'),
+                      scrollDirection: Axis.horizontal,
+                      itemCount: competitions.length,
+                      padding: const EdgeInsets.only(right: 8, bottom: 8),
+                      separatorBuilder: (_, _) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) {
+                        final item = competitions[index];
+                        return SizedBox(
+                          width: cardWidth,
+                          child: _HomeStandingsCard(
+                            key: ValueKey('home-standings-${item.code}'),
+                            api: api,
+                            competition: item,
+                            onViewFull: () {
+                              onCompetition(index + 1);
+                              onOpen(2);
+                            },
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -1689,7 +1906,7 @@ class MatchRow extends StatelessWidget {
 Future<void> _openMatch(BuildContext context, FootballApi api, int id) =>
     Navigator.of(context).push(
       TouchlinePageRoute<void>(
-      reduceMotion: AppMotion.reduced(context),
+        reduceMotion: AppMotion.reduced(context),
         builder: (_) => MatchDetailPage(api: api, matchId: id),
       ),
     );
@@ -1798,16 +2015,7 @@ class _HomeStandingsCardState extends State<_HomeStandingsCard> {
     if (!widget.api.hasApiKey || !widget.competition.standingsSupported) {
       return Future.value(const <Standing>[]);
     }
-    return widget.api.standingsForHome(
-      widget.competition.code,
-      onFreshData: () {
-        if (mounted) {
-          setState(
-            () => _standings = widget.api.standings(widget.competition.code),
-          );
-        }
-      },
-    );
+    return widget.api.standings(widget.competition.code);
   }
 
   void _retry() => setState(() => _standings = _load());
@@ -1891,9 +2099,7 @@ class _HomeStandingsCardState extends State<_HomeStandingsCard> {
                 : !competition.standingsSupported
                 ? _cardMessage(
                     context,
-                    competition.providerOnly
-                        ? 'Endpoint API yang tersedia tidak menyediakan klasemen liga ini.'
-                        : 'Penyedia API tidak menyediakan klasemen untuk kompetisi ini.',
+                    'Penyedia API tidak menyediakan klasemen untuk kompetisi ini.',
                   )
                 : FutureBuilder<List<Standing>>(
                     future: _standings,
@@ -2746,7 +2952,7 @@ class _CompetitionPageState extends State<CompetitionPage> {
   void initState() {
     super.initState();
     section = widget.competition.standingsSupported ? 0 : 1;
-    _metadataFuture = widget.api.hasApiKey || widget.competition.providerOnly
+    _metadataFuture = widget.api.hasApiKey
         ? widget.api.competition(widget.competition.code)
         : null;
   }
@@ -2757,7 +2963,7 @@ class _CompetitionPageState extends State<CompetitionPage> {
     if (oldWidget.competition.code != widget.competition.code) {
       section = widget.competition.standingsSupported ? 0 : 1;
       _seasonYear = null;
-      _metadataFuture = widget.api.hasApiKey || widget.competition.providerOnly
+      _metadataFuture = widget.api.hasApiKey
           ? widget.api.competition(widget.competition.code)
           : null;
     }
@@ -2783,8 +2989,8 @@ class _CompetitionPageState extends State<CompetitionPage> {
       final sectionKeys = [
         if (widget.competition.standingsSupported) 0,
         1,
-        if (!widget.competition.providerOnly) 2,
-        if (!widget.competition.providerOnly) 3,
+        2,
+        3,
       ];
       return Column(
         children: [
@@ -3010,31 +3216,18 @@ class _CompetitionPageState extends State<CompetitionPage> {
                       )
                     : section == 1
                     ? FutureBuilder<List<Match>>(
-                        future:
-                            widget.api.hasApiKey ||
-                                (widget.competition.providerOnly &&
-                                    widget.api.hasLiga1Provider)
+                        future: widget.api.hasApiKey
                             ? widget.api.matches(
                                 widget.competition.code,
-                                date: widget.competition.providerOnly
-                                    ? _scheduleDate
-                                    : null,
-                                season: widget.competition.providerOnly
-                                    ? null
-                                    : season,
+                                date: _scheduleDate,
+                                season: season,
                               )
                             : null,
                         builder: (c, s) {
-                          if (!widget.api.hasApiKey &&
-                              (!widget.competition.providerOnly ||
-                                  !widget.api.hasLiga1Provider)) {
-                            final failure = widget.competition.providerOnly
-                                ? const ApiFailure(
-                                    'Liga 1 memerlukan API-Football atau SportMonks.',
-                                    kind: ApiFailureKind.configuration,
-                                  )
-                                : widget.api.missingApiKeyFailure;
-                            return Center(child: _error(c, failure));
+                          if (!widget.api.hasApiKey) {
+                            return Center(
+                              child: _error(c, widget.api.missingApiKeyFailure),
+                            );
                           }
                           if (s.connectionState == ConnectionState.waiting) {
                             return const FootballSkeleton(
@@ -3316,8 +3509,28 @@ class FavoriteToggle extends StatelessWidget {
       final active = store.contains(keyName);
       return IconButton(
         tooltip: tooltip,
-        onPressed: () =>
-            team == null ? store.toggle(keyName) : store.toggleTeam(team!),
+        onPressed: () async {
+          try {
+            if (team == null) {
+              await store.toggle(keyName);
+            } else {
+              await store.toggleTeam(team!);
+            }
+            if (!context.mounted) return;
+            showAppToast(
+              context,
+              active ? 'Dihapus dari favorit' : 'Berhasil disimpan ke favorit',
+              kind: active ? AppToastKind.info : AppToastKind.success,
+            );
+          } catch (error) {
+            if (!context.mounted) return;
+            showAppToast(
+              context,
+              'Favorit gagal diperbarui. Coba lagi.',
+              kind: AppToastKind.error,
+            );
+          }
+        },
         icon: AnimatedSwitcher(
           duration: AppMotion.duration(context, AppMotion.favorite),
           transitionBuilder: (child, animation) => FadeTransition(
@@ -3353,7 +3566,9 @@ class MatchDetailPage extends StatefulWidget {
 class _MatchDetailPageState extends State<MatchDetailPage>
     with WidgetsBindingObserver {
   late Future<Match> _matchFuture;
+  late Future<List<Match>> _headToHeadFuture;
   Timer? _liveRefreshTimer;
+  Timer? _countdownTimer;
   bool _appResumed = true;
   bool _refreshing = false;
   bool _liveMatch = false;
@@ -3363,6 +3578,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _matchFuture = _loadMatch();
+    _headToHeadFuture = _loadHeadToHead();
   }
 
   @override
@@ -3370,16 +3586,20 @@ class _MatchDetailPageState extends State<MatchDetailPage>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.api != widget.api ||
         oldWidget.matchId != widget.matchId ||
-        oldWidget.fixture?.sourceId != widget.fixture?.sourceId ||
-        oldWidget.fixture?.source != widget.fixture?.source) {
+        oldWidget.fixture?.id != widget.fixture?.id) {
       _liveRefreshTimer?.cancel();
       _matchFuture = _loadMatch();
+      _headToHeadFuture = _loadHeadToHead();
     }
   }
 
   Future<Match> _loadMatch() => widget.fixture == null
       ? widget.api.matchDetails(widget.matchId)
       : widget.api.matchFor(widget.fixture!);
+
+  Future<List<Match>> _loadHeadToHead() => widget.api.hasApiKey
+      ? widget.api.matchHeadToHead(widget.matchId)
+      : Future.value(const <Match>[]);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -3405,6 +3625,14 @@ class _MatchDetailPageState extends State<MatchDetailPage>
       _liveRefreshTimer?.cancel();
       _liveRefreshTimer = null;
     }
+    if (match?.status == 'SCHEDULED' || match?.status == 'TIMED') {
+      _countdownTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _countdownTimer?.cancel();
+      _countdownTimer = null;
+    }
   }
 
   void _refreshMatch() {
@@ -3428,6 +3656,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _liveRefreshTimer?.cancel();
+    _countdownTimer?.cancel();
     super.dispose();
   }
 
@@ -3439,9 +3668,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
       actions: [
         IconButton(
           tooltip: 'Muat ulang detail',
-          onPressed:
-              _refreshing ||
-                  (!widget.api.hasApiKey && !widget.api.hasLiga1Provider)
+          onPressed: _refreshing || !widget.api.hasApiKey
               ? null
               : _refreshMatch,
           icon: _refreshing
@@ -3454,26 +3681,12 @@ class _MatchDetailPageState extends State<MatchDetailPage>
       ],
     ),
     body: FutureBuilder<Match>(
-      future:
-          widget.api.hasApiKey ||
-              (widget.fixture?.source != null &&
-                  widget.fixture?.source != 'football-data' &&
-                  widget.api.hasLiga1Provider)
-          ? _matchFuture
-          : null,
+      key: ValueKey('match-detail-${widget.matchId}'),
+      future: widget.api.hasApiKey ? _matchFuture : null,
       builder: (context, state) {
-        if (!widget.api.hasApiKey &&
-            (widget.fixture == null ||
-                widget.fixture?.source == 'football-data')) {
+        if (!widget.api.hasApiKey) {
           return Center(
             child: _error(context, widget.api.missingApiKeyFailure),
-          );
-        }
-        if (!widget.api.hasApiKey && !widget.api.hasLiga1Provider) {
-          return const Center(
-            child: _Empty(
-              label: 'Detail Liga 1 memerlukan API-Football atau SportMonks.',
-            ),
           );
         }
         if (state.hasError) return Center(child: _error(context, state.error));
@@ -3486,7 +3699,7 @@ class _MatchDetailPageState extends State<MatchDetailPage>
           );
         }
         final match = state.data!;
-        final jakarta = TouchlineTime.jakartaDate(match.utcDate);
+        final localKickoff = match.utcDate.toLocal();
         _updateLiveRefresh(match);
         final tokens = TouchlineTheme.of(context);
         return ListView(
@@ -3558,7 +3771,9 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                     ),
                     const SizedBox(height: 15),
                     Text(
-                      match.statusLabel.toUpperCase(),
+                      match.live && match.minute != null
+                          ? '${match.minute}${match.injuryTime == null ? '' : '+${match.injuryTime}'}′ · ${match.statusLabel.toUpperCase()}'
+                          : match.statusLabel.toUpperCase(),
                       style: TextStyle(color: tokens.accent, letterSpacing: 0),
                     ),
                   ],
@@ -3567,8 +3782,20 @@ class _MatchDetailPageState extends State<MatchDetailPage>
             ),
             const SizedBox(height: 24),
             Text(
-              '${jakarta.day.toString().padLeft(2, '0')}.${jakarta.month.toString().padLeft(2, '0')}.${jakarta.year} · ${jakarta.hour.toString().padLeft(2, '0')}:${jakarta.minute.toString().padLeft(2, '0')} WIB',
+              '${localKickoff.day.toString().padLeft(2, '0')}.${localKickoff.month.toString().padLeft(2, '0')}.${localKickoff.year} · ${localKickoff.hour.toString().padLeft(2, '0')}:${localKickoff.minute.toString().padLeft(2, '0')} ${localKickoff.timeZoneName}',
             ),
+            if (match.status == 'SCHEDULED' || match.status == 'TIMED')
+              _CountdownBanner(kickoffUtc: match.utcDate),
+            if (match.finished &&
+                match.halfTimeHomeScore != null &&
+                match.halfTimeAwayScore != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'Skor babak pertama ${match.halfTimeHomeScore}–${match.halfTimeAwayScore}',
+                  style: TextStyle(color: tokens.contentSecondary),
+                ),
+              ),
             if (match.matchday != null)
               ListTile(
                 title: const Text('Pekan laga'),
@@ -3594,6 +3821,14 @@ class _MatchDetailPageState extends State<MatchDetailPage>
               ListTile(
                 title: const Text('Stadion'),
                 subtitle: Text(match.venue!),
+              ),
+            if (match.finished &&
+                match.homeScore != null &&
+                match.awayScore != null)
+              _MatchSummary(match: match)
+            else if (match.finished)
+              const _DetailUnavailable(
+                label: 'Skor akhir belum tersedia pada respons API untuk pertandingan ini.',
               ),
             const Divider(),
             const Text(
@@ -3649,14 +3884,663 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                   trailing: Text(event.minuteLabel),
                 );
               }),
-            Text(switch (match.source) {
-              'api-football' => 'Sumber data: API-Football',
-              'sportmonks' => 'Sumber data: SportMonks',
-              _ => 'Sumber data: football-data.org',
-            }, style: TextStyle(fontSize: 11, color: tokens.contentSecondary)),
+            if (match.finished) _MatchStatisticsSection(match: match),
+            _MatchLineupsSection(match: match, api: widget.api),
+            _HeadToHeadSection(match: match, future: _headToHeadFuture),
+            if (match.attendance != null)
+              ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: const Text('Penonton'),
+                trailing: Text(match.attendance!.toString()),
+              ),
+            Text(
+              'Data provided by football-data.org',
+              style: TextStyle(fontSize: 11, color: tokens.contentSecondary),
+            ),
           ],
         );
       },
+    ),
+  );
+}
+
+class _CountdownBanner extends StatelessWidget {
+  const _CountdownBanner({required this.kickoffUtc});
+  final DateTime kickoffUtc;
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = kickoffUtc.toUtc().difference(DateTime.now().toUtc());
+    if (remaining.isNegative) return const SizedBox.shrink();
+    final days = remaining.inDays;
+    final hours = remaining.inHours.remainder(24);
+    final minutes = remaining.inMinutes.remainder(60);
+    final label = days > 0
+        ? '$days hari · $hours jam lagi'
+        : remaining.inHours > 0
+        ? '${remaining.inHours} jam · $minutes menit lagi'
+        : '$minutes menit lagi';
+    final tokens = TouchlineTheme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: tokens.accent.withValues(alpha: .10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: tokens.accent.withValues(alpha: .24)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.schedule_rounded, color: tokens.accent, size: 19),
+          const SizedBox(width: 9),
+          Text('Kick-off dalam $label', style: TextStyle(color: tokens.accent)),
+        ],
+      ),
+    );
+  }
+}
+
+class _MatchSummary extends StatelessWidget {
+  const _MatchSummary({required this.match});
+  final Match match;
+
+  @override
+  Widget build(BuildContext context) {
+    final home = match.homeScore ?? 0;
+    final away = match.awayScore ?? 0;
+    final result = home == away
+        ? 'Berakhir imbang ${match.homeScore}–${match.awayScore}.'
+        : '${home > away ? match.home : match.away} menang $home–$away.';
+    final goalEvents = match.events.where((event) => event.type == 'goal');
+    final scorers = goalEvents
+        .map((event) => event.player)
+        .whereType<String>()
+        .toSet()
+        .toList();
+    final sentence = scorers.isEmpty
+        ? result
+        : '$result Gol tercatat dari ${scorers.join(', ')}.';
+    final tokens = TouchlineTheme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(top: 16, bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.auto_awesome_outlined, color: tokens.accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ringkasan hasil',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 5),
+                  Text(sentence),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const _statLabels = <String, String>{
+  'ball_possession': 'Penguasaan bola',
+  'shots': 'Total tembakan',
+  'shots_on_goal': 'Tepat sasaran',
+  'shots_off_goal': 'Meleset',
+  'corner_kicks': 'Sepak pojok',
+  'fouls': 'Pelanggaran',
+  'offsides': 'Offside',
+  'saves': 'Penyelamatan',
+  'yellow_cards': 'Kartu kuning',
+  'yellow_red_cards': 'Kartu kuning kedua',
+  'red_cards': 'Kartu merah',
+  'free_kicks': 'Tendangan bebas',
+  'goal_kicks': 'Tendangan gawang',
+  'throw_ins': 'Lemparan ke dalam',
+};
+
+class _MatchStatisticsSection extends StatefulWidget {
+  const _MatchStatisticsSection({required this.match});
+  final Match match;
+
+  @override
+  State<_MatchStatisticsSection> createState() =>
+      _MatchStatisticsSectionState();
+}
+
+class _MatchStatisticsSectionState extends State<_MatchStatisticsSection> {
+  late Future<Map<String, dynamic>> _statisticsFuture;
+
+  Match get match => widget.match;
+
+  bool get _hasLocalStatistics => _statLabels.keys.any(
+    (key) =>
+        match.homeDetails.statistics.containsKey(key) &&
+        match.awayDetails.statistics.containsKey(key),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _statisticsFuture = _loadStatistics();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MatchStatisticsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.match.id != match.id ||
+        oldWidget.match.homeDetails.statistics !=
+            match.homeDetails.statistics ||
+        oldWidget.match.awayDetails.statistics !=
+            match.awayDetails.statistics) {
+      _statisticsFuture = _loadStatistics();
+    }
+  }
+
+  Future<Map<String, dynamic>> _loadStatistics() async {
+    if (_hasLocalStatistics) {
+      return const {'status': 'available', 'source': 'Football-Data.org'};
+    }
+    try {
+      return await MatchStatisticsRepository().getForMatch(match.id);
+    } catch (_) {
+      return const {
+        'status': 'provider_error',
+        'message': 'Layanan statistik belum dapat dijangkau. Periksa koneksi lalu coba lagi.',
+      };
+    }
+  }
+
+  void _retry() => setState(() => _statisticsFuture = _loadStatistics());
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Statistik pertandingan',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 10),
+          FutureBuilder<Map<String, dynamic>>(
+            future: _statisticsFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const _DetailUnavailable(
+                  label: 'Memuat statistik dari penyedia data…',
+                );
+              }
+              final result = snapshot.data ?? const <String, dynamic>{};
+              final status = result['status'] as String? ?? 'provider_error';
+              final home = <String, num>{...match.homeDetails.statistics};
+              final away = <String, num>{...match.awayDetails.statistics};
+              if (status == 'available') {
+                home.addAll(_numberMap(result['home']));
+                away.addAll(_numberMap(result['away']));
+              }
+              final availableKeys = _statLabels.keys
+                  .where(
+                    (key) => home.containsKey(key) && away.containsKey(key),
+                  )
+                  .toList();
+              if (availableKeys.isEmpty) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _DetailUnavailable(
+                      label: _statisticsMessage(
+                        status,
+                        result['message'] as String?,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: _retry,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Coba lagi'),
+                    ),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        'Sumber: ${result['source'] ?? 'Football-Data.org'}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (result['cached'] == true)
+                        Text(
+                          'Cache server',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      if (_localTimestamp(result['updatedAt']) case final time?)
+                        Text(
+                          'Data provider: $time',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        children: availableKeys.map((key) {
+                          final left = home[key]!;
+                          final right = away[key]!;
+                          final sum = left + right;
+                          final leftShare = sum == 0 ? .5 : left / sum;
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 38,
+                                      child: Text(_statValue(key, left)),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        _statLabels[key]!,
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: 38,
+                                      child: Text(
+                                        _statValue(key, right),
+                                        textAlign: TextAlign.right,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(99),
+                                  child: SizedBox(
+                                    height: 5,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          flex: (leftShare * 1000)
+                                              .round()
+                                              .clamp(1, 999),
+                                          child: ColoredBox(
+                                            color: TouchlineTheme.of(context)
+                                                .accent,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: ((1 - leftShare) * 1000)
+                                              .round()
+                                              .clamp(1, 999),
+                                          child: ColoredBox(
+                                            color: TouchlineTheme.of(context)
+                                                .accentSecondary
+                                                .withValues(alpha: .48),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Map<String, num> _numberMap(Object? value) {
+    if (value is! Map) return const {};
+    return {
+      for (final entry in value.entries)
+        if (entry.key is String && entry.value is num)
+          entry.key as String: entry.value as num,
+    };
+  }
+
+  String? _localTimestamp(Object? raw) {
+    if (raw is! String) return null;
+    final value = DateTime.tryParse(raw)?.toLocal();
+    if (value == null) return null;
+    final date =
+        '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
+    final time =
+        '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')} ${value.timeZoneName}';
+    return '$date $time';
+  }
+
+  String _statisticsMessage(
+    String status,
+    String? fallback,
+  ) => switch (status) {
+    'unsupported_plan' => 'Paket API-Football yang dikonfigurasi tidak mencakup musim atau kompetisi ini. Statistik tidak ditampilkan sampai akses provider mendukungnya.',
+    'fixture_not_found' => 'Fixture yang cocok pada provider statistik tidak ditemukan. Tidak ada angka pengganti yang digunakan.',
+    'ambiguous_fixture' => 'Pertandingan pada provider statistik tidak dapat dipastikan secara unik, jadi statistik tidak ditampilkan.',
+    'unavailable_not_provided' =>
+      'Provider belum menyediakan statistik untuk pertandingan ini.',
+    'invalid_response' =>
+      'Respons provider statistik tidak lengkap atau formatnya tidak valid.',
+    'provider_error' => fallback ?? 'Provider statistik sementara tidak dapat dijangkau. Coba lagi nanti.',
+    _ => fallback ?? 'Statistik pertandingan belum tersedia.',
+  };
+
+  String _statValue(String key, num value) => key == 'ball_possession'
+      ? '${value.toStringAsFixed(0)}%'
+      : value.toString();
+}
+
+class _MatchLineupsSection extends StatelessWidget {
+  const _MatchLineupsSection({required this.match, required this.api});
+  final Match match;
+  final FootballApi api;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 22),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Susunan pemain', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        if (match.homeDetails.lineup.isEmpty &&
+            match.awayDetails.lineup.isEmpty)
+          const _DetailUnavailable(
+            label: 'Lineup belum tersedia dari API. Coba muat ulang menjelang pertandingan.',
+          ),
+        for (final side in [
+          (name: match.home, details: match.homeDetails),
+          (name: match.away, details: match.awayDetails),
+        ])
+          if (side.details.lineup.isNotEmpty || side.details.bench.isNotEmpty)
+            Card(
+              child: ExpansionTile(
+                initiallyExpanded: match.finished || match.live,
+                title: Text(side.name),
+                subtitle: Text(
+                  [
+                        if (side.details.formation != null)
+                          side.details.formation!,
+                        if (side.details.coach != null)
+                          'Pelatih ${side.details.coach}',
+                      ].join(' · ').isEmpty
+                      ? 'Susunan pemain dari football-data.org'
+                      : [
+                          if (side.details.formation != null)
+                            side.details.formation!,
+                          if (side.details.coach != null)
+                            'Pelatih ${side.details.coach}',
+                        ].join(' · '),
+                ),
+                children: [
+                  if (side.details.lineup.isNotEmpty) ...[
+                    const ListTile(title: Text('Starter'), dense: true),
+                    ...side.details.lineup.map(
+                      (player) => _PlayerTile(player: player, api: api),
+                    ),
+                  ],
+                  if (side.details.bench.isNotEmpty) ...[
+                    const ListTile(title: Text('Cadangan'), dense: true),
+                    ...side.details.bench.map(
+                      (player) => _PlayerTile(player: player, api: api),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+      ],
+    ),
+  );
+}
+
+class _PlayerTile extends StatelessWidget {
+  const _PlayerTile({required this.player, required this.api});
+  final MatchPlayer player;
+  final FootballApi api;
+  @override
+  Widget build(BuildContext context) => ListTile(
+    dense: true,
+    visualDensity: VisualDensity.compact,
+    leading: CircleAvatar(
+      radius: 15,
+      child: Text(
+        player.shirtNumber?.toString() ?? '–',
+        style: const TextStyle(fontSize: 11),
+      ),
+    ),
+    title: Text(player.name),
+    trailing: player.position == null
+        ? null
+        : Text(player.position!, style: Theme.of(context).textTheme.bodySmall),
+    onTap: player.id <= 0
+        ? null
+        : () => showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            builder: (context) => _PlayerProfileSheet(player: player, api: api),
+          ),
+  );
+}
+
+class _PlayerProfileSheet extends StatelessWidget {
+  const _PlayerProfileSheet({required this.player, required this.api});
+  final MatchPlayer player;
+  final FootballApi api;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: FutureBuilder<Map<String, dynamic>>(
+      future: api.playerDetails(player.id),
+      builder: (context, state) {
+        final data = state.data;
+        final team = data?['currentTeam'] as Map<String, dynamic>?;
+        return Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 27,
+                    child: Text(player.shirtNumber?.toString() ?? '–'),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      data?['name'] as String? ?? player.name,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (state.hasError)
+                Text(
+                  'Profil pemain tidak tersedia dari paket API ini. Informasi lineup di atas berasal dari data pertandingan.',
+                  style: TextStyle(
+                    color: TouchlineTheme.of(context).contentSecondary,
+                  ),
+                )
+              else if (!state.hasData)
+                const Center(child: CircularProgressIndicator())
+              else ...[
+                if ((data?['position'] as String? ?? player.position) != null)
+                  _playerFact(
+                    context,
+                    'Posisi',
+                    data?['position'] as String? ?? player.position!,
+                  ),
+                if (data?['nationality'] is String)
+                  _playerFact(
+                    context,
+                    'Kebangsaan',
+                    data!['nationality'] as String,
+                  ),
+                if (data?['dateOfBirth'] is String)
+                  _playerFact(
+                    context,
+                    'Tanggal lahir',
+                    data!['dateOfBirth'] as String,
+                  ),
+                if (team != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: TeamLogo(
+                      teamName: team['name'] as String? ?? '',
+                      crestUrl: team['crest'] as String?,
+                    ),
+                    title: Text(team['name'] as String? ?? 'Klub saat ini'),
+                    subtitle: Text(
+                      team['area'] is Map<String, dynamic>
+                          ? (team['area'] as Map<String, dynamic>)['name']
+                                    as String? ??
+                                ''
+                          : '',
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
+  Widget _playerFact(BuildContext context, String label, String value) =>
+      ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Text(label, style: Theme.of(context).textTheme.bodySmall),
+        trailing: Text(value, style: Theme.of(context).textTheme.bodyMedium),
+      );
+}
+
+class _HeadToHeadSection extends StatelessWidget {
+  const _HeadToHeadSection({required this.match, required this.future});
+  final Match match;
+  final Future<List<Match>> future;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 22),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Head-to-head', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        FutureBuilder<List<Match>>(
+          future: future,
+          builder: (context, state) {
+            if (state.hasError) {
+              return const _DetailUnavailable(
+                label: 'Riwayat pertemuan tidak tersedia untuk akun API ini.',
+              );
+            }
+            if (!state.hasData) return const LinearProgressIndicator();
+            final recent = state.data!.take(5).toList();
+            if (recent.isEmpty) {
+              return const _DetailUnavailable(
+                label: 'Belum ada riwayat pertemuan yang dikembalikan API.',
+              );
+            }
+            var homeWins = 0, draws = 0, awayWins = 0;
+            for (final item in state.data!) {
+              final homeScore = item.homeScore!, awayScore = item.awayScore!;
+              final sameOrder =
+                  item.home == match.home && item.away == match.away;
+              final reverseOrder =
+                  item.home == match.away && item.away == match.home;
+              if (!sameOrder && !reverseOrder) continue;
+              final homeTeamScore = sameOrder ? homeScore : awayScore;
+              final awayTeamScore = sameOrder ? awayScore : homeScore;
+              if (homeTeamScore > awayTeamScore) {
+                homeWins++;
+              } else if (awayTeamScore > homeTeamScore) {
+                awayWins++;
+              } else {
+                draws++;
+              }
+            }
+            return Card(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      '${match.home} $homeWins menang · $draws imbang · $awayWins menang ${match.away}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  for (final item in recent)
+                    ListTile(
+                      dense: true,
+                      title: Text(
+                        '${item.home}  ${item.homeScore} – ${item.awayScore}  ${item.away}',
+                        textAlign: TextAlign.center,
+                      ),
+                      subtitle: Text(
+                        _shortMatchDate(item.utcDate),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    ),
+  );
+}
+
+String _shortMatchDate(DateTime utc) {
+  final local = utc.toLocal();
+  return '${local.day.toString().padLeft(2, '0')}.${local.month.toString().padLeft(2, '0')}.${local.year}';
+}
+
+class _DetailUnavailable extends StatelessWidget {
+  const _DetailUnavailable({required this.label});
+  final String label;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Text(
+      label,
+      style: TextStyle(color: TouchlineTheme.of(context).contentSecondary),
     ),
   );
 }
@@ -4017,9 +4901,7 @@ class SettingsPage extends StatelessWidget {
         const ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('Sumber data'),
-          subtitle: Text(
-            'Data provided by football-data.org, API-Football, dan SportMonks.',
-          ),
+          subtitle: Text('Data provided by football-data.org.'),
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -4029,11 +4911,23 @@ class SettingsPage extends StatelessWidget {
           ),
           trailing: const Icon(Icons.storage_outlined),
           onTap: () async {
-            await onClearCache();
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Cache lokal dibersihkan')),
-              );
+            try {
+              await onClearCache();
+              if (context.mounted) {
+                showAppToast(
+                  context,
+                  'Cache lokal dibersihkan.',
+                  kind: AppToastKind.success,
+                );
+              }
+            } catch (_) {
+              if (context.mounted) {
+                showAppToast(
+                  context,
+                  'Cache lokal gagal dibersihkan. Coba lagi.',
+                  kind: AppToastKind.error,
+                );
+              }
             }
           },
         ),

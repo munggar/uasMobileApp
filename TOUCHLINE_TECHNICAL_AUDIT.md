@@ -27,9 +27,9 @@ No repository Git metadata was present at the inspected project root, so a Git d
 
 ## API integration and security
 
-- `FootballApi` defaults to `https://api.football-data.org/v4`, reads `FOOTBALL_DATA_API_KEY` via `String.fromEnvironment`, and accepts injectable transport/storage for tests.
-- Platform transport is conditional: Web uses `window.fetch` from `package:web`; native uses `dart:io` `HttpClient`; unsupported platforms use a stub.
-- Requests are bodyless GETs with `Accept: application/json` and `X-Auth-Token`. The API service does not print the token. The web token is still compiled into a client bundle when configured; it must not be treated as secret for public deployment. A backend proxy is the production-safe boundary.
+- `FootballApi` defaults to `FirebaseApiTransport` and uses the callable `footballDataProxy`; provider tokens are no longer read from Dart defines.
+- The callable client targets `asia-southeast2`, requires Firebase Auth, and the server validates supported resource paths/query keys before making HTTPS GET requests.
+- The Functions proxy adds the `X-Auth-Token` server-side, uses a global rate limiter, and does not return the token. Direct Web/native platform transports remain available only for injected test transports or explicit local service injection.
 - Error mapping distinguishes missing configuration, 401, 403/package restrictions, 429, timeout, socket/network, browser CORS-or-network, malformed JSON, and server errors. Browser Fetch intentionally cannot distinguish CORS from several underlying network failures.
 - **Live API evidence:** not part of this audit run. Existing Stage 5/5.1 documentation records prior missing-key runs. No authenticated response is claimed here.
 

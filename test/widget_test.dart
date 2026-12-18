@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_uas/main.dart' show TouchlineApp;
 import 'package:project_uas/core/config/competitions.dart';
@@ -119,7 +119,9 @@ void main() {
   testWidgets('application theme setting switches light and dark palettes', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'touchline.guest_access_confirmed': true,
+    });
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(400, 800);
     addTearDown(tester.view.resetPhysicalSize);
@@ -127,7 +129,7 @@ void main() {
 
     await tester.pumpWidget(const TouchlineApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pengaturan'));
+    await tester.tap(find.text('Profil'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Terang'));
@@ -161,7 +163,6 @@ void main() {
       'EC',
       'SA',
       'PL',
-      'ID1',
     ]);
     expect(competitions.map((e) => e.id), [
       2000,
@@ -176,17 +177,13 @@ void main() {
       2018,
       2019,
       2021,
-      0,
     ]);
     expect(
-      competitions
-          .where((e) => !e.providerOnly)
-          .every((e) => e.emblemUrl.startsWith('https://')),
+      competitions.every((e) => e.emblemUrl.startsWith('https://')),
       isTrue,
     );
+    expect(competitions, hasLength(12));
     expect(competitionForCode('EC').standingsSupported, isFalse);
-    expect(competitionForCode('ID1').providerOnly, isTrue);
-    expect(competitionForCode('ID1').standingsSupported, isFalse);
   });
 
   test('competition metadata keeps API and display names distinct', () {

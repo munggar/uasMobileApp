@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/competitions.dart';
 import '../../core/config/touchline_theme.dart';
@@ -6,6 +6,7 @@ import '../../core/time/touchline_time.dart';
 import '../../data/models/football.dart';
 import '../../data/services/football_api.dart';
 import '../../shared/widgets/loading_skeleton.dart';
+import '../../shared/widgets/app_toast.dart';
 import '../../shared/widgets/team_logo.dart';
 
 enum _SearchScope { clubs, competitions, matches }
@@ -65,21 +66,25 @@ class _SearchPageState extends State<SearchPage> {
     final generation = ++_generation;
     final query = _query.text.trim().toLowerCase();
     if (query.length < 2) {
+      const message = 'Masukkan minimal dua karakter untuk mencari.';
       setState(() {
         _searched = true;
         _results = const [];
-        _error = 'Masukkan minimal dua karakter untuk mencari.';
+        _error = message;
         _partialWarning = null;
       });
+      showAppToast(context, message, kind: AppToastKind.warning);
       return;
     }
     if (!widget.api.hasApiKey) {
+      final message = widget.api.missingApiKeyFailure.message;
       setState(() {
         _searched = true;
         _results = const [];
-        _error = widget.api.missingApiKeyFailure.message;
+        _error = message;
         _partialWarning = null;
       });
+      showAppToast(context, message, kind: AppToastKind.error);
       return;
     }
 
@@ -97,10 +102,27 @@ class _SearchPageState extends State<SearchPage> {
           _results = results.items;
           _partialWarning = results.warning;
         });
+        if (results.warning != null) {
+          showAppToast(context, results.warning!, kind: AppToastKind.warning);
+        } else if (results.items.isEmpty) {
+          showAppToast(
+            context,
+            'Tidak ada hasil yang cocok.',
+            kind: AppToastKind.info,
+          );
+        } else {
+          showAppToast(
+            context,
+            '${results.items.length} hasil ditemukan.',
+            kind: AppToastKind.success,
+          );
+        }
       }
     } on Object catch (error) {
       if (mounted && generation == _generation) {
-        setState(() => _error = _searchMessage(error));
+        final message = _searchMessage(error);
+        setState(() => _error = message);
+        showAppToast(context, message, kind: AppToastKind.error);
       }
     } finally {
       if (mounted && generation == _generation) {

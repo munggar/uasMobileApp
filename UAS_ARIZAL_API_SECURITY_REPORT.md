@@ -1,41 +1,24 @@
 # UAS Arizal API Security Report
 
-Tanggal audit: 14 Desember 2026
+Tanggal audit: 18 Desember 2026
 
 ## Credential findings
 
-- A local Football-Data.org credential was found in `api_keys.local.json`.
-- The local file is ignored by Git and was not listed among tracked local credential files.
-- The credential value was removed from `api_keys.local.json` and replaced with an empty configuration value.
-- Because a real credential was present in the local workspace, it must be treated as exposed and rotated at Football-Data.org.
-- The credential was not printed in this report or committed into application source.
+- The ignored local `api_keys.local.json` currently contains configured Football-Data.org and API-Football values. Values were not displayed or copied into this report.
+- The Football-Data.org value matches text in the Git history at `b5344dc:docs/LOCAL_API_KEY_SETUP.md`. Treat it as exposed and rotate it.
+- The current API-Football value was not found in the checked Git history. Older launcher behavior forwarded all local defines to Flutter, so rotate it too before public release unless provider records confirm it was already rotated.
+- Current tracked source and documentation examples contain no provider credential values.
 
-## Tracked-file review
+## Client build protection
 
-- No tracked local key file was detected.
-- Launch configuration references only `api_keys.local.json`, not a credential value.
-- PowerShell scripts reference the local Dart define file.
-- Documentation examples use placeholders.
-- Application source reads `FOOTBALL_DATA_API_KEY` through Dart defines.
+- `FootballApi` no longer reads provider keys from Dart defines. Runtime provider access uses Firebase callables.
+- `run_touchline_web.ps1` creates a temporary define file with only `TOUCHLINE_FIREBASE_*` client configuration. It omits both provider keys even if they remain in the ignored local file.
+- `api_keys.example.json` contains only Firebase client configuration fields.
+- Firebase Web API keys and app IDs are public client identifiers; provider API credentials are not.
 
-## Public deployment
+## Backend design and deployment
 
-The Football-Data.org shared key must not be distributed in Flutter Web JavaScript or APK assets. The production design is:
-
-1. Store the provider key only in backend environment/secret storage.
-2. Flutter calls a same-origin or HTTPS backend proxy.
-3. The proxy verifies Firebase ID tokens when applicable.
-4. The proxy applies endpoint allowlists, quota enforcement, caching, and timeout handling.
-5. The proxy adds `X-Auth-Token` server-side and never returns it to the client.
-6. Browser origin/CORS and backend rate limits are configured separately.
-
-## Existing provider restrictions
-
-The app communicates 401, 403, 404, 429, timeout, network, malformed-response, and server failures without fabricating success. A 403 marks the endpoint as restricted for the account/package.
-
-## Verification
-
-- `api_keys.local.json` remains ignored.
-- The local key value is empty.
-- No process-environment Football-Data.org key was configured for live verification.
-- Live browser/device API verification: NOT VERIFIED.
+- `footballDataProxy` validates provider routes/query parameters, requires Firebase Auth, and limits global Football-Data.org traffic to 9 requests per minute.
+- Match statistics use the Cloudflare Worker proxy with server-side API-Football and SportMonks secrets, Firebase ID-token verification, fixture identity validation, a per-IP request cap, and edge caching. Worker deployment/runtime remains pending Cloudflare account authentication.
+- Firebase Functions and Secret Manager deployment are **NOT VERIFIED**. Firebase project setup records the Spark plan; the configured provider keys have not been verified as backend secrets.
+- Rotate exposed credentials, set each secret through the Firebase CLI prompt, and only then deploy the callable backend under an authorized billing plan.

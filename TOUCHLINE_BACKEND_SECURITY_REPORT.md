@@ -1,25 +1,9 @@
-# TOUCHLINE - Backend Security Report
+# TOUCHLINE Backend Security Status — 2026-12-17
 
-Status: **BLOCKED / PRODUCTION PENDING**
+Runtime football data uses Football-Data.org via callable `footballDataProxy`; match statistics are served by the authenticated Cloudflare Worker using API-Football then SportMonks. The Worker verifies Firebase ID tokens, allowlists origins/routes, throttles per IP, and keeps provider keys in Cloudflare Worker Secrets. The web launcher passes Firebase client configuration plus the public Worker URL and filters all provider keys out of Flutter defines.
 
-## Client Constraints
+Arena Functions authenticate through callable request context, derive UID server-side, validate scores against API responses, award points in Firestore transactions, and keep Admin writes off the client. The Firebase Functions provider secret is `FOOTBALL_DATA_API_KEY`. Firestore rules deny client writes to scores, points, inventory, provider cache, and proxy rate-limit data. Reward purchases remain disabled in both client and server until Arena backend verification is complete.
 
-- API keys must not be bundled into Flutter Web or APK builds.
-- Firebase configuration may identify an app but does not by itself prove server-side authorization.
-- Guest access must be limited to public read-only football data.
-- Protected account operations require Firebase ID-token verification.
+The current repository contains no provider key literal in tracked source. Git history inspection found the configured Football-Data.org credential value in `docs/LOCAL_API_KEY_SETUP.md` in commit `b5344dc`; treat it as exposed and rotate it at the provider. The current API-Football credential value was not found in the inspected Git history. Provider credentials previously passed through the broad local Dart-define launcher, so rotate both before public release unless provider records prove they have already been rotated.
 
-## Required Controls
-
-- Store provider secrets in server environment variables or secret manager.
-- Verify Firebase ID tokens server-side.
-- Never trust client-supplied user IDs or account roles.
-- Validate provider route allowlists and normalize upstream input.
-- Apply per-user and per-provider request quotas.
-- Use TLS and explicit production CORS origins.
-- Avoid logging provider secrets or authorization headers.
-- Implement provider status and quota telemetry without secret disclosure.
-
-## Current State
-
-The local SportMonks proxy does not perform Firebase verification and is reachable only on loopback for development. It is not production deployment evidence.
+Live security verification is **BLOCKED**: Functions listing failed in Firebase CLI and Functions/Secret Manager have not been verified deployed. The project setup record says the project is on Spark, so enabling billable Functions requires an authorized billing plan. App Check and production secret availability also remain unverified.

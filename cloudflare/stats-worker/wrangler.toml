@@ -1,0 +1,7 @@
+name = "touchline-match-stats"
+main = "src/index.js"
+compatibility_date = "2026-12-18"
+
+[vars]
+FIREBASE_PROJECT_ID = "touchline-arena-2026-12-17"
+ALLOWED_ORIGINS = "http://localhost,http://localhost:80"

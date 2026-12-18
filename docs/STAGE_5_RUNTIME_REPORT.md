@@ -1,5 +1,8 @@
 # TOUCHLINE — Stage 5 Runtime Report
 
+> Historical snapshot from before the Firebase proxy migration. For the current
+> credential and deployment status, see `TOUCHLINE_PRODUCTION_RECOVERY_REPORT.md`.
+
 ## Runtime attempts
 
 - `flutter devices`: Windows, Chrome, Edge available; no Android device listed.
@@ -18,7 +21,7 @@
 ## API/runtime logs
 
 - No API-key environment value or secret config was configured; the secret itself was never displayed.
-- App startup makes no authenticated request without a key. Home and data pages render the expected `Tambahkan API key melalui --dart-define=FOOTBALL_DATA_API_KEY=...` guidance without starting API requests; no live endpoint response was obtained.
+- At the time of this snapshot, app startup made no authenticated request without a direct API key. The current app uses the Firebase callable proxy; provider keys are Functions secrets and production requests remain blocked until Functions are enabled and deployed.
 - Mock API success and error paths pass in tests. Live Football-Data.org integration is **NOT VERIFIED**.
 - After the web transport and no-key UI fixes, no `Platform._version` startup crash or request error stack trace was observed in the final run. The home missing-key test confirms the API configuration error is rendered without a Flutter widget exception.
 
