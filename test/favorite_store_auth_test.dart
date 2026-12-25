@@ -80,6 +80,72 @@ void main() {
     expect(await storage.readPendingFavoriteChanges('account-b'), hasLength(1));
   });
 
+  test('concurrent favorite queue writes retain every account change', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = LocalStore();
+
+    await Future.wait([
+      for (var index = 0; index < 20; index++)
+        storage.queueFavoriteChange('account-a', {
+          'key': 'competition:COMP$index',
+          'type': 'competition',
+          'action': 'add',
+          'competition_code': 'COMP$index',
+        }),
+    ]);
+
+    final changes = await storage.readPendingFavoriteChanges('account-a');
+    expect(changes, hasLength(20));
+    expect(changes.map((change) => change['competition_code']).toSet(), {
+      for (var index = 0; index < 20; index++) 'COMP$index',
+    });
+  });
+
+  test('an older in-flight flush cannot delete a newer replacement', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = LocalStore();
+
+    await storage.queueFavoriteChange('account-a', {
+      'key': 'competition:PL',
+      'type': 'competition',
+      'action': 'add',
+      'competition_code': 'PL',
+    });
+    final inFlight = await storage.readPendingFavoriteChanges('account-a');
+
+    await storage.queueFavoriteChange('account-a', {
+      'key': 'competition:PL',
+      'type': 'competition',
+      'action': 'remove',
+      'competition_code': 'PL',
+    });
+    final replacement = await storage.readPendingFavoriteChanges('account-a');
+    expect(
+      (replacement.single['_revision'] as num).toInt(),
+      greaterThan((inFlight.single['_revision'] as num).toInt()),
+    );
+
+    await storage.removeFlushedFavoriteChanges('account-a', inFlight);
+
+    final stillPending = await storage.readPendingFavoriteChanges('account-a');
+    expect(stillPending, hasLength(1));
+    expect(stillPending.single['action'], 'remove');
+  });
+
+  test('legacy global migration marker is upgraded without reimporting old local data', () async {
+    SharedPreferences.setMockInitialValues({
+      'touchline.favoritesCloudMigration.v1': true,
+      'touchline.favorites.v1': ['competition:PL'],
+    });
+    final storage = LocalStore();
+
+    expect(await storage.hasMigratedFavoritesToCloud('new-account'), isTrue);
+    expect(
+      await storage.hasMigratedFavoritesToCloud('new-account'),
+      isTrue,
+    );
+  });
+
   test('favorite cache records its owner to prevent cross-account imports', () async {
     SharedPreferences.setMockInitialValues({});
     final storage = LocalStore();
