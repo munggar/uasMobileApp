@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'core/config/competitions.dart';
 import 'core/config/ball.dart';
@@ -21,7 +23,10 @@ import 'shared/widgets/team_logo.dart';
 export 'core/config/ball.dart' show Ball;
 export 'features/search/search_page.dart' show SearchPage;
 
-void main() => runApp(const TouchlineApp());
+void main() {
+  if (kIsWeb) usePathUrlStrategy();
+  runApp(const TouchlineApp());
+}
 
 class TouchlineApp extends StatefulWidget {
   const TouchlineApp({super.key});
@@ -140,8 +145,15 @@ class _ShellState extends State<Shell> {
   int tab = 0, selected = 0;
   int matchCompetition = 0, matchFilter = 3;
   late final api = FootballApi();
-  late final favorites = FavoriteStore(LocalStore())..load();
+  late final favorites = FavoriteStore(LocalStore(), account: widget.account)..load();
   DateTime date = DateTime.now();
+
+  @override
+  void dispose() {
+    favorites.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedCompetition = competitions[selected == 0 ? 0 : selected - 1];
@@ -3145,9 +3157,11 @@ class SettingsPage extends StatelessWidget {
             title: const Text('Akun TOUCHLINE'),
             subtitle: Text(
               account.email ??
-                  (account.isConfigured
-                      ? 'Tamu · data favorit lokal'
-                      : 'Tamu · login Firebase belum dikonfigurasi'),
+                  (account.hasSession
+                      ? 'Tamu · favorit tersinkron ke cloud'
+                      : account.isConfigured
+                          ? 'Tamu · belum terhubung'
+                          : 'Tamu · favorit tersimpan lokal'),
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: onAccount,
