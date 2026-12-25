@@ -22,6 +22,7 @@ class FavoriteStore extends ChangeNotifier {
   bool _ready = false;
   String? _syncError;
   Future<void>? _syncTask;
+  Future<void>? _pendingFlushTask;
   bool _syncRequested = false;
   String? _lastSyncedUserId;
 
@@ -312,72 +313,96 @@ class FavoriteStore extends ChangeNotifier {
     SupabaseClient client,
     String userId,
   ) async {
-    final changes = await _storage.readPendingFavoriteChanges(userId);
-    if (changes.isEmpty) {
-      _syncError = null;
+    final pending = _pendingFlushTask;
+    if (pending != null) {
+      await pending;
+      if (_account.userId == userId) {
+        await _flushPendingChanges(client, userId);
+      }
       return;
     }
 
-    for (final change in changes) {
-      _applyPendingChangeLocally(change);
-    }
-    await _storage.writeFavorites(_keys);
-    await _storage.writeFavoriteTeams(
-      _teams.values.map((team) => team.toJson()),
-    );
-
+    final task = _flushPendingChangesUntilEmpty(client, userId);
+    _pendingFlushTask = task;
     try {
-      for (final change in changes) {
-        if (_account.userId != userId) {
-          throw const AccountException(
-            'Sesi berubah sebelum sinkronisasi favorit selesai.',
-          );
-        }
-        final type = change['type'];
-        final action = change['action'];
-        if (type == 'competition') {
-          final code = change['competition_code'] as String?;
-          if (code == null || code.isEmpty) continue;
-          if (action == 'add') {
-            await client.from('favorite_competitions').upsert(
-              {'user_id': userId, 'competition_code': code},
-              onConflict: 'user_id,competition_code',
-            );
-          } else if (action == 'remove') {
-            await client
-                .from('favorite_competitions')
-                .delete()
-                .eq('user_id', userId)
-                .eq('competition_code', code);
-          }
-        } else if (type == 'team') {
-          final teamId = (change['team_id'] as num?)?.toInt();
-          if (teamId == null) continue;
-          if (action == 'remove') {
-            await client
-                .from('favorite_teams')
-                .delete()
-                .eq('user_id', userId)
-                .eq('team_id', teamId);
-          } else if (action == 'add') {
-            await client.from('favorite_teams').upsert(
-              {
-                'user_id': userId,
-                'team_id': teamId,
-                'team_name': change['team_name'],
-                'short_name': change['short_name'],
-                'crest_url': change['crest_url'],
-                'country': change['country'],
-              },
-              onConflict: 'user_id,team_id',
-            );
-          }
-        }
+      await task;
+    } finally {
+      if (identical(_pendingFlushTask, task)) _pendingFlushTask = null;
+    }
+  }
+
+  Future<void> _flushPendingChangesUntilEmpty(
+    SupabaseClient client,
+    String userId,
+  ) async {
+    while (_account.userId == userId) {
+      final changes = await _storage.readPendingFavoriteChanges(userId);
+      if (changes.isEmpty) {
+        _syncError = null;
+        return;
       }
-      await _storage.clearPendingFavoriteChanges(userId);
-      _syncError = null;
-    } on Object {
-      _syncError = 'Perubahan favorit tersimpan lokal dan akan disinkronkan ulang.';
+
+      for (final change in changes) {
+        _applyPendingChangeLocally(change);
+      }
+      await _storage.writeFavorites(_keys);
+      await _storage.writeFavoriteTeams(
+        _teams.values.map((team) => team.toJson()),
+      );
+
+      try {
+        for (final change in changes) {
+          if (_account.userId != userId) {
+            throw const AccountException(
+              'Sesi berubah sebelum sinkronisasi favorit selesai.',
+            );
+          }
+          final type = change['type'];
+          final action = change['action'];
+          if (type == 'competition') {
+            final code = change['competition_code'] as String?;
+            if (code == null || code.isEmpty) continue;
+            if (action == 'add') {
+              await client.from('favorite_competitions').upsert(
+                {'user_id': userId, 'competition_code': code},
+                onConflict: 'user_id,competition_code',
+              );
+            } else if (action == 'remove') {
+              await client
+                  .from('favorite_competitions')
+                  .delete()
+                  .eq('user_id', userId)
+                  .eq('competition_code', code);
+            }
+          } else if (type == 'team') {
+            final teamId = (change['team_id'] as num?)?.toInt();
+            if (teamId == null) continue;
+            if (action == 'remove') {
+              await client
+                  .from('favorite_teams')
+                  .delete()
+                  .eq('user_id', userId)
+                  .eq('team_id', teamId);
+            } else if (action == 'add') {
+              await client.from('favorite_teams').upsert(
+                {
+                  'user_id': userId,
+                  'team_id': teamId,
+                  'team_name': change['team_name'],
+                  'short_name': change['short_name'],
+                  'crest_url': change['crest_url'],
+                  'country': change['country'],
+                },
+                onConflict: 'user_id,team_id',
+              );
+            }
+          }
+        }
+        await _storage.removeFlushedFavoriteChanges(userId, changes);
+      } on Object {
+        _syncError = 'Perubahan favorit tersimpan lokal dan akan disinkronkan ulang.';
+        return;
+      }
     }
   }
 
