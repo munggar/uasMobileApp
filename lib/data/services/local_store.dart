@@ -2,11 +2,15 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+
 class LocalStore {
   static const _favoritesKey = 'touchline.favorites.v1';
   static const _favoriteTeamsKey = 'touchline.favoriteTeams.v1';
   static const _cachePrefix = 'touchline.cache.v1.';
   static const _restrictedKey = 'touchline.restricted.v1';
+  static const _legacyFavoritesMigratedKey =
+      'touchline.favoritesCloudMigration.v1';
+  final Map<String, Future<void>> _pendingFavoriteQueueTails = {};
   static String _favoritesMigratedKey(String userId) =>
       'touchline.favoritesCloudMigration.v2.$userId';
   static const _favoritesOwnerKey = 'touchline.favoritesOwner.v1';
@@ -15,7 +19,17 @@ class LocalStore {
 
   Future<bool> hasMigratedFavoritesToCloud(String userId) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_favoritesMigratedKey(userId)) ?? false;
+    final userMarker = _favoritesMigratedKey(userId);
+    if (prefs.getBool(userMarker) == true) return true;
+
+    // Older releases stored one global flag. If it was already set, local
+    // favorites may belong to a different account. Treat cloud as authoritative
+    // rather than importing that device cache into whichever account logs in.
+    if (prefs.getBool(_legacyFavoritesMigratedKey) == true) {
+      await prefs.setBool(userMarker, true);
+      return true;
+    }
+    return false;
   }
 
   Future<void> markFavoritesMigratedToCloud(String userId) async {
@@ -37,7 +51,25 @@ class LocalStore {
     }
   }
 
-  Future<List<Map<String, dynamic>>> readPendingFavoriteChanges(
+  Future<T> _withPendingFavoriteQueueLock<T>(
+    String userId,
+    Future<T> Function() operation,
+  ) {
+    final previous = _pendingFavoriteQueueTails[userId] ?? Future<void>.value();
+    final next = previous.then<T>((_) => operation());
+    final tail = next.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    _pendingFavoriteQueueTails[userId] = tail;
+    return next.whenComplete(() {
+      if (identical(_pendingFavoriteQueueTails[userId], tail)) {
+        _pendingFavoriteQueueTails.remove(userId);
+      }
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> _readPendingFavoriteChanges(
     String userId,
   ) async {
     final prefs = await SharedPreferences.getInstance();
@@ -56,31 +88,76 @@ class LocalStore {
     }
   }
 
+  Future<void> _writePendingFavoriteChanges(
+    String userId,
+    List<Map<String, dynamic>> changes,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = _pendingFavoriteChangesKey(userId);
+    if (changes.isEmpty) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setString(key, jsonEncode(changes));
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> readPendingFavoriteChanges(
+    String userId,
+  ) => _withPendingFavoriteQueueLock(
+    userId,
+    () => _readPendingFavoriteChanges(userId),
+  );
+
   /// Persist the newest operation for a favorite before attempting network I/O.
-  /// Replaying upserts/deletes is safe, so an interrupted flush is idempotent.
+  /// Each replacement gets a revision so an older in-flight flush cannot erase it.
   Future<void> queueFavoriteChange(
     String userId,
     Map<String, dynamic> change,
-  ) async {
+  ) => _withPendingFavoriteQueueLock(userId, () async {
     final key = change['key'];
     if (key is! String || key.isEmpty) {
       throw ArgumentError.value(key, 'change.key', 'Must be a non-empty string');
     }
-    final changes = await readPendingFavoriteChanges(userId);
+    final changes = await _readPendingFavoriteChanges(userId);
     final index = changes.indexWhere((item) => item['key'] == key);
+    final previousRevision = index == -1
+        ? 0
+        : (changes[index]['_revision'] as num?)?.toInt() ?? 0;
+    final queued = <String, dynamic>{
+      ...change,
+      '_revision': previousRevision + 1,
+    };
     if (index == -1) {
-      changes.add(Map<String, dynamic>.from(change));
+      changes.add(queued);
     } else {
-      changes[index] = Map<String, dynamic>.from(change);
+      changes[index] = queued;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_pendingFavoriteChangesKey(userId), jsonEncode(changes));
-  }
+    await _writePendingFavoriteChanges(userId, changes);
+  });
 
-  Future<void> clearPendingFavoriteChanges(String userId) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_pendingFavoriteChangesKey(userId));
-  }
+  /// Remove only the exact operations that completed. A newer replacement for
+  /// the same favorite remains queued for the next flush.
+  Future<void> removeFlushedFavoriteChanges(
+    String userId,
+    List<Map<String, dynamic>> flushedChanges,
+  ) => _withPendingFavoriteQueueLock(userId, () async {
+    final remaining = await _readPendingFavoriteChanges(userId);
+    for (final flushed in flushedChanges) {
+      final key = flushed['key'];
+      final revision = flushed['_revision'];
+      final index = remaining.indexWhere(
+        (queued) =>
+            queued['key'] == key && queued['_revision'] == revision,
+      );
+      if (index >= 0) remaining.removeAt(index);
+    }
+    await _writePendingFavoriteChanges(userId, remaining);
+  });
+
+  Future<void> clearPendingFavoriteChanges(String userId) =>
+      _withPendingFavoriteQueueLock(userId, () async {
+        await _writePendingFavoriteChanges(userId, const []);
+      });
 
   Future<Set<String>> readRestricted() async =>
       (await SharedPreferences.getInstance())
