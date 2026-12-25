@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:project_uas/data/services/local_store.dart';
 import 'package:project_uas/features/account/account_controller.dart';
@@ -100,6 +101,12 @@ class _SessionGateway implements AuthGateway {
 
   @override
   Future<void> updateProfile(String displayName) async {}
+
+  @override
+  Future<void> requestPasswordReset(String email) async {}
+
+  @override
+  Future<void> updatePassword(String password) async {}
 
   @override
   Future<void> signOut() async {
