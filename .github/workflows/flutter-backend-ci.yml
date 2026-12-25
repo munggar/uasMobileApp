@@ -6,13 +6,12 @@ on:
   push:
     branches:
       - main
-      - "feat/touchline-supabase-auth-sync"
 
 permissions:
   contents: write
 
 concurrency:
-  group: touchline-flutter-${{ github.ref }}
+  group: touchline-flutter-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
