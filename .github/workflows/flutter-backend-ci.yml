@@ -9,7 +9,7 @@ on:
       - "feat/touchline-supabase-auth-sync"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: touchline-flutter-${{ github.ref }}
@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          fetch-depth: 0
 
       - name: Set up Flutter stable
         uses: subosito/flutter-action@v2
@@ -57,3 +60,18 @@ jobs:
 
       - name: Build Flutter Web
         run: flutter build web --release --no-pub --dart-define-from-file=api_keys.example.json
+      
+      - name: Commit resolved lockfile
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pubspec.lock
+          if git diff --cached --quiet -- pubspec.lock; then
+            echo "pubspec.lock is already up to date."
+            exit 0
+          fi
+          git commit -m "chore: lock resolved Flutter dependencies"
+          git push origin "HEAD:${PR_HEAD_REF}"
