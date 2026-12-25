@@ -45,6 +45,55 @@ void main() {
     expect(await storage.hasMigratedFavoritesToCloud('guest-b'), isFalse);
   });
 
+  test('pending favorite changes are account-scoped and latest operation wins', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = LocalStore();
+
+    await storage.queueFavoriteChange('account-a', {
+      'key': 'competition:PL',
+      'type': 'competition',
+      'action': 'add',
+      'competition_code': 'PL',
+    });
+    await storage.queueFavoriteChange('account-a', {
+      'key': 'competition:PL',
+      'type': 'competition',
+      'action': 'remove',
+      'competition_code': 'PL',
+    });
+    await storage.queueFavoriteChange('account-b', {
+      'key': 'competition:CL',
+      'type': 'competition',
+      'action': 'add',
+      'competition_code': 'CL',
+    });
+
+    final accountA = await storage.readPendingFavoriteChanges('account-a');
+    final accountB = await storage.readPendingFavoriteChanges('account-b');
+    expect(accountA, hasLength(1));
+    expect(accountA.single['action'], 'remove');
+    expect(accountB, hasLength(1));
+    expect(accountB.single['competition_code'], 'CL');
+
+    await storage.clearPendingFavoriteChanges('account-a');
+    expect(await storage.readPendingFavoriteChanges('account-a'), isEmpty);
+    expect(await storage.readPendingFavoriteChanges('account-b'), hasLength(1));
+  });
+
+  test('favorite cache records its owner to prevent cross-account imports', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = LocalStore();
+
+    await storage.writeFavorites({'competition:PL'});
+    await storage.writeFavoritesOwner('account-a');
+
+    expect(await storage.readFavoritesOwner(), 'account-a');
+    expect(await storage.readFavorites(), contains('competition:PL'));
+
+    await storage.writeFavoritesOwner(null);
+    expect(await storage.readFavoritesOwner(), isNull);
+  });
+
   test('legacy local favorites remain available until a user signs in', () async {
     SharedPreferences.setMockInitialValues({
       'touchline.favorites.v1': ['competition:PL'],
