@@ -54,13 +54,63 @@ class _AccountPageState extends State<AccountPage> {
       _error = null;
     });
     try {
-      final needsConfirmation = await widget.account.register(
-        _email.text,
-        _password.text,
-        displayName: _register ? _displayName.text : null,
-      );
+      if (_register) {
+        final needsConfirmation = await widget.account.register(
+          _email.text,
+          _password.text,
+          displayName: _displayName.text,
+        );
+        _password.clear();
+        if (needsConfirmation) return;
+      } else {
+        await widget.account.signIn(_email.text, _password.text);
+        _password.clear();
+      }
+      if (mounted) Navigator.of(context).pop();
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = accountErrorMessage(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _requestPasswordReset() async {
+    if (_email.text.trim().isEmpty) {
+      setState(() => _error = 'Isi email akun yang ingin dipulihkan.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.account.requestPasswordReset(_email.text);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tautan reset password dikirim jika email terdaftar.'),
+          ),
+        );
+      }
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = accountErrorMessage(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _completePasswordRecovery() async {
+    if (_password.text.length < 8) {
+      setState(() => _error = 'Gunakan kata sandi minimal 8 karakter.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.account.completePasswordRecovery(_password.text);
       _password.clear();
-      if (needsConfirmation) return;
       if (mounted) Navigator.of(context).pop();
     } on Object catch (error) {
       if (mounted) setState(() => _error = accountErrorMessage(error));
@@ -213,6 +263,12 @@ class _AccountPageState extends State<AccountPage> {
                     icon: const Icon(Icons.person_outline),
                     label: const Text('Lanjutkan sebagai tamu'),
                   ),
+                ] else if (widget.account.passwordRecoveryPending) ...[
+                  _PasswordRecoveryPanel(
+                    password: _password,
+                    busy: _busy,
+                    onSave: _completePasswordRecovery,
+                  ),
                 ] else if (widget.account.emailConfirmationPending ||
                     widget.account.guestUpgradePasswordPending) ...[
                   _ConfirmationPanel(
@@ -306,6 +362,11 @@ class _AccountPageState extends State<AccountPage> {
                           )
                         : Text(_register ? 'Buat akun' : 'Masuk'),
                   ),
+                  if (!_register)
+                    TextButton(
+                      onPressed: _busy ? null : _requestPasswordReset,
+                      child: const Text('Lupa kata sandi?'),
+                    ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _continueAsGuest,
@@ -330,6 +391,56 @@ class _AccountPageState extends State<AccountPage> {
       ),
     );
   }
+}
+
+class _PasswordRecoveryPanel extends StatelessWidget {
+  const _PasswordRecoveryPanel({
+    required this.password,
+    required this.busy,
+    required this.onSave,
+  });
+
+  final TextEditingController password;
+  final bool busy;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.lock_reset_outlined, size: 34),
+          const SizedBox(height: 12),
+          Text(
+            'Buat kata sandi baru',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Tautan pemulihan berhasil dibuka. Atur kata sandi baru untuk akun TOUCHLINE kamu.',
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: password,
+            obscureText: true,
+            autofillHints: const [AutofillHints.newPassword],
+            decoration: const InputDecoration(
+              labelText: 'Kata sandi baru',
+              helperText: 'Minimal 8 karakter',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: busy ? null : onSave,
+            child: const Text('Simpan kata sandi baru'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ConfirmationPanel extends StatelessWidget {
