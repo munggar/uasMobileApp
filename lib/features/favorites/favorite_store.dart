@@ -22,6 +22,7 @@ class FavoriteStore extends ChangeNotifier {
   bool _ready = false;
   String? _syncError;
   Future<void>? _syncTask;
+  bool _syncRequested = false;
   String? _lastSyncedUserId;
 
   bool get ready => _ready;
@@ -186,8 +187,10 @@ class FavoriteStore extends ChangeNotifier {
 
     final pending = _syncTask;
     if (pending != null) {
+      // A newer session may have replaced the one being synchronized. Mark a
+      // follow-up pass instead of recursively waiting on the same future.
+      _syncRequested = true;
       await pending;
-      if (_account.userId != userId) await _syncFromCloud();
       return;
     }
 
@@ -198,7 +201,10 @@ class FavoriteStore extends ChangeNotifier {
     } finally {
       if (identical(_syncTask, task)) _syncTask = null;
     }
-    if (_account.userId != userId) await _syncFromCloud();
+
+    final repeat = _syncRequested || _account.userId != userId;
+    _syncRequested = false;
+    if (repeat) await _syncFromCloud();
   }
 
   Future<void> _mergeAndUpload(SupabaseClient client, String userId) async {
