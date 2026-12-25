@@ -45,7 +45,7 @@ Supabase publishable key memang boleh ada di aplikasi klien dan harus dipasangka
 - Pengguna tamu yang memilih Daftar diproses dengan updateUser(email). Ini menghubungkan email pada UID tamu yang sama sehingga data cloud tetap terikat ke identitas tersebut. Setelah email dikonfirmasi, pengguna kembali ke aplikasi dan menetapkan password.
 - Pengguna yang masuk ke akun email yang sudah ada memakai signInWithPassword.
 - Keluar dari aplikasi mengakhiri sesi Supabase. Cache pertandingan tetap disimpan, sedangkan favorit akun sebelumnya dibersihkan dari cache lokal.
-- Favorit lokal lama digabung ke cloud sekali untuk setiap UID Supabase. Marker migrasi disimpan per UID, sehingga akun tamu dan akun email tidak saling memakai status migrasi. Saat berganti akun, favorit akan dimuat ulang dari cloud akun aktif.
+- Favorit lokal lama digabung ke cloud satu kali per UID Supabase. Cache lokal mencatat pemilik UID agar favorit milik akun sebelumnya tidak dibagikan ke akun lain. Operasi tambah/hapus disimpan dalam antrean lokal per UID dan dapat dicoba ulang setelah koneksi pulih. Saat berganti akun, cache akun sebelumnya dibersihkan sebelum daftar akun aktif dimuat.
 
 ## Migrasi dari Firebase
 
