@@ -59,7 +59,7 @@ class LocalStore {
     final next = previous.then<T>((_) => operation());
     final tail = next.then<void>(
       (_) {},
-      onError: (Object _, StackTrace __) {},
+      onError: (_, _) {},
     );
     _pendingFavoriteQueueTails[userId] = tail;
     return next.whenComplete(() {
