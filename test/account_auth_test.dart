@@ -76,7 +76,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: AccountPage(account: account)));
     await tester.enterText(find.byType(TextField).at(0), 'person@example.test');
     await tester.enterText(find.byType(TextField).at(1), 'strong-pass');
-    await tester.tap(find.text('Masuk'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
 
     expect(gateway.signInCalls, 1);
