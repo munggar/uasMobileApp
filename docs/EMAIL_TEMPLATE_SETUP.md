@@ -17,8 +17,10 @@ Template email TOUCHLINE memakai identitas warna hijau lapangan, aksen lime, fra
 
 Jangan hapus atau ubah nama variabel {{ .ConfirmationURL }}. Supabase Auth menggantinya dengan URL verifikasi sekali pakai. Template signup memakai {{ .Email }}, sedangkan email-change memakai {{ .NewEmail }}.
 
-## Batasan Supabase Free
+## Batasan email Supabase Free dan aktivasi produksi
 
-Project TOUCHLINE berada di organisasi Free dan dibuat pada 25 Desember 2026. Supabase saat ini membatasi pengubahan template Auth untuk project Free yang dibuat sejak 3 Juni 2026 selama memakai built-in email service. Untuk memakai template custom, siapkan custom SMTP, Send Email Hook, atau upgrade paket.
+Project TOUCHLINE dibuat pada 25 Desember 2026. Sejak 3 Juni 2026, project Free baru tidak dapat mengubah template Auth jika memakai SMTP bawaan Supabase. Setelah custom SMTP dikonfigurasi, template HTML dapat disimpan dan digunakan tanpa harus upgrade paket. Send Email Hook juga dapat dipakai untuk alur pengiriman email khusus.
+
+SMTP bawaan Supabase hanya untuk eksplorasi dan uji coba: saat dokumentasi ini diperiksa, batas pengirimannya 2 pesan per jam dan hanya ke alamat email anggota organisasi project. Untuk mengirim konfirmasi pendaftaran kepada pengguna umum, custom SMTP wajib disiapkan. Pilih provider (misalnya Resend, Postmark, SendGrid, Brevo, atau AWS SES), verifikasi domain pengirim, lalu masukkan host, port, username, password SMTP dan alamat From melalui Authentication → SMTP Settings. Setelah itu paste template di atas ke Authentication → Email Templates.
 
 Simpan kredensial SMTP hanya di konfigurasi terlindungi Supabase. Jangan commit SMTP password, secret key, atau service_role key.
