@@ -29,6 +29,8 @@ abstract interface class AuthGateway {
   Future<void> completeGuestUpgrade(String password);
   Future<void> refreshIdentity();
   Future<void> updateProfile(String displayName);
+  Future<void> requestPasswordReset(String email);
+  Future<void> updatePassword(String password);
   Future<void> signOut();
 }
 
@@ -41,6 +43,7 @@ class AccountController extends ChangeNotifier {
   String? _configurationError;
   String? _pendingEmail;
   bool _guestUpgradePasswordPending = false;
+  bool _passwordRecoveryPending = false;
   String? _profileSyncError;
   bool _initialized = false;
   Future<void>? _initialization;
@@ -56,6 +59,7 @@ class AccountController extends ChangeNotifier {
   bool get emailVerified => _identity?.emailVerified ?? false;
   bool get emailConfirmationPending => _pendingEmail != null;
   bool get guestUpgradePasswordPending => _guestUpgradePasswordPending;
+  bool get passwordRecoveryPending => _passwordRecoveryPending;
   String? get configurationError => _configurationError;
   String? get profileSyncError => _profileSyncError;
   SupabaseClient? get client => _gateway?.client;
@@ -91,7 +95,10 @@ class AccountController extends ChangeNotifier {
       _gateway = SupabaseAuthGateway(supabase);
       _identity = _gateway!.currentIdentity;
 
-      _authSubscription = supabase.auth.onAuthStateChange.listen((_) {
+      _authSubscription = supabase.auth.onAuthStateChange.listen((state) {
+        if (state.event == AuthChangeEvent.passwordRecovery) {
+          _passwordRecoveryPending = true;
+        }
         _identity = _gateway?.currentIdentity;
         if (_identity != null &&
             !_identity!.isAnonymous &&
@@ -393,6 +400,18 @@ class SupabaseAuthGateway implements AuthGateway {
     await _client.auth.updateUser(
       UserAttributes(data: {'display_name': displayName}),
     );
+  }
+
+  @override
+  Future<void> requestPasswordReset(String email) =>
+      _client.auth.resetPasswordForEmail(
+        email,
+        redirectTo: _authRedirectTarget(),
+      );
+
+  @override
+  Future<void> updatePassword(String password) async {
+    await _client.auth.updateUser(UserAttributes(password: password));
   }
 
   @override
