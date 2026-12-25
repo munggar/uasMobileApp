@@ -20,6 +20,7 @@ version: 1.0.0+1
 
 environment:
   sdk: ^3.13.4
+  flutter: ">=3.50.1"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -30,15 +31,17 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  material_ui: ^1.14.0
   shared_preferences: ^2.5.3
   web: ^1.1.2
   flutter_svg: ^2.5.1
-  firebase_core: ^5.2.0
-  firebase_auth: ^7.1.0
+  supabase_flutter: ^2.18.6
 
 dev_dependencies:
   flutter_test:

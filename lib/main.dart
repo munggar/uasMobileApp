@@ -1,6 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'core/config/competitions.dart';
 import 'core/config/ball.dart';
@@ -21,7 +23,10 @@ import 'shared/widgets/team_logo.dart';
 export 'core/config/ball.dart' show Ball;
 export 'features/search/search_page.dart' show SearchPage;
 
-void main() => runApp(const TouchlineApp());
+void main() {
+  if (kIsWeb) usePathUrlStrategy();
+  runApp(const TouchlineApp());
+}
 
 class TouchlineApp extends StatefulWidget {
   const TouchlineApp({super.key});
@@ -140,8 +145,15 @@ class _ShellState extends State<Shell> {
   int tab = 0, selected = 0;
   int matchCompetition = 0, matchFilter = 3;
   late final api = FootballApi();
-  late final favorites = FavoriteStore(LocalStore())..load();
+  late final favorites = FavoriteStore(LocalStore(), account: widget.account)..load();
   DateTime date = DateTime.now();
+
+  @override
+  void dispose() {
+    favorites.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedCompetition = competitions[selected == 0 ? 0 : selected - 1];
@@ -158,10 +170,10 @@ class _ShellState extends State<Shell> {
             builder: (_) => SearchPage(
               api: api,
               onOpenMatch: (id) => _openMatch(context, api, id),
-              onOpenTeam: (team) => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => TeamDetailSheet(team: team),
+              onOpenTeam: (team) => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => TeamDetailPage(team: team),
+                ),
               ),
               onOpenCompetition: (code) {
                 final index = competitions.indexWhere(
@@ -472,8 +484,8 @@ class _HomePageState extends State<HomePage> {
                   letterSpacing: -1,
                 ),
               ),
-              const Text(
-                'IL CALCIO, OGNI GIORNO.',
+              const ScrambleText(
+                text: 'IL CALCIO, OGNI GIORNO.',
                 style: TextStyle(
                   fontSize: 10,
                   letterSpacing: 2,
@@ -1002,8 +1014,8 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel>
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      SizedBox(
-        height: 220,
+      StackedCards(
+        height: 236,
         child: PageView.builder(
           controller: _controller,
           itemCount: widget.matches.length,
@@ -1118,8 +1130,9 @@ class Featured extends StatelessWidget {
                       labelColor: tokens.contentOnPitch,
                     ),
                   ),
-                  Text(
-                    match.homeScore == null ? '—' : '${match.homeScore}',
+                  NumberTicker(
+                    value: match.homeScore,
+                    placeholder: '—',
                     style: TextStyle(
                       color: tokens.contentOnPitch,
                       fontSize: 34,
@@ -1134,8 +1147,9 @@ class Featured extends StatelessWidget {
                       style: TextStyle(color: tokens.lime, fontSize: 24),
                     ),
                   ),
-                  Text(
-                    match.awayScore == null ? '—' : '${match.awayScore}',
+                  NumberTicker(
+                    value: match.awayScore,
+                    placeholder: '—',
                     style: TextStyle(
                       color: tokens.contentOnPitch,
                       fontSize: 34,
@@ -1289,23 +1303,44 @@ class MatchRow extends StatelessWidget {
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
                 child: Container(
-                  width: 52,
+                  width: 66,
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   decoration: BoxDecoration(
                     color: tokens.surfaceMuted,
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Text(
-                    match.homeScore == null
-                        ? '–'
-                        : '${match.homeScore} : ${match.awayScore}',
-                    key: ValueKey('${match.homeScore}-${match.awayScore}'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: tokens.contentPrimary,
-                      fontWeight: FontWeight.w900,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      NumberTicker(
+                        value: match.homeScore,
+                        placeholder: '–',
+                        style: TextStyle(
+                          color: tokens.contentPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Text(
+                        ' : ',
+                        style: TextStyle(
+                          color: tokens.contentSecondary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 10,
+                        ),
+                      ),
+                      NumberTicker(
+                        value: match.awayScore,
+                        placeholder: '–',
+                        style: TextStyle(
+                          color: tokens.contentPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1462,8 +1497,8 @@ class _StandingsTable extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          '${item.points}',
+                        NumberTicker(
+                          value: item.points,
                           style: TextStyle(
                             color: tokens.pitch,
                             fontWeight: FontWeight.w900,
@@ -1576,9 +1611,11 @@ class _StandingsTable extends StatelessWidget {
                           ),
                         ),
                         DataCell(
-                          Text(
-                            '${item.points}',
-                            style: const TextStyle(fontWeight: FontWeight.w900),
+                          NumberTicker(
+                            value: item.points,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                         ),
                       ],
@@ -2722,24 +2759,28 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                             labelColor: tokens.contentOnPitch,
                           ),
                         ),
-                        Text(
-                          match.homeScore?.toString() ?? '–',
+                        NumberTicker(
+                          value: match.homeScore,
+                          placeholder: '–',
                           style: TextStyle(
                             color: tokens.contentOnPitch,
                             fontSize: 40,
                             fontWeight: FontWeight.w900,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Text(
                           ' : ',
                           style: TextStyle(color: tokens.lime, fontSize: 26),
                         ),
-                        Text(
-                          match.awayScore?.toString() ?? '–',
+                        NumberTicker(
+                          value: match.awayScore,
+                          placeholder: '–',
                           style: TextStyle(
                             color: tokens.contentOnPitch,
                             fontSize: 40,
                             fontWeight: FontWeight.w900,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Expanded(
@@ -2850,6 +2891,26 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   );
 }
 
+class TeamDetailPage extends StatelessWidget {
+  const TeamDetailPage({super.key, required this.team});
+
+  final Team team;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('DETAIL KLUB'),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+    ),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: TeamDetailSheet(team: team),
+      ),
+    ),
+  );
+}
+
 class TeamDetailSheet extends StatelessWidget {
   const TeamDetailSheet({super.key, required this.team});
   final Team team;
@@ -2860,12 +2921,27 @@ class TeamDetailSheet extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TeamLogo(teamName: team.name, crestUrl: team.crest),
+          Hero(
+            tag: 'team-crest-${team.id}',
+            child: Material(
+              color: Colors.transparent,
+              child: TeamLogo(teamName: team.name, crestUrl: team.crest),
+            ),
+          ),
           const SizedBox(height: 10),
-          Text(
-            team.name,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+          Hero(
+            tag: 'team-name-${team.id}',
+            child: Material(
+              color: Colors.transparent,
+              child: Text(
+                team.name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
           ),
           if (team.shortName != null)
             ListTile(
@@ -3014,8 +3090,28 @@ class FavoritesPage extends StatelessWidget {
             ),
           ...store.teams.map(
             (team) => ListTile(
-              leading: TeamLogo(teamName: team.name, crestUrl: team.crest),
-              title: Text(team.name),
+              leading: Hero(
+                tag: 'team-crest-${team.id}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: TeamLogo(teamName: team.name, crestUrl: team.crest),
+                ),
+              ),
+              title: Hero(
+                tag: 'team-name-${team.id}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: Text(
+                    team.name,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => TeamDetailPage(team: team),
+                ),
+              ),
               trailing: IconButton(
                 onPressed: () => store.toggleTeam(team),
                 icon: Icon(Icons.favorite, color: tokens.coral),
@@ -3145,9 +3241,11 @@ class SettingsPage extends StatelessWidget {
             title: const Text('Akun TOUCHLINE'),
             subtitle: Text(
               account.email ??
-                  (account.isConfigured
-                      ? 'Tamu · data favorit lokal'
-                      : 'Tamu · login Firebase belum dikonfigurasi'),
+                  (account.hasSession
+                      ? 'Tamu · favorit tersinkron ke cloud'
+                      : account.isConfigured
+                          ? 'Tamu · belum terhubung'
+                          : 'Tamu · favorit tersimpan lokal'),
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: onAccount,

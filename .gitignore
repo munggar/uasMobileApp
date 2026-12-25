@@ -35,7 +35,6 @@ migrate_working_dir/
 
 # Local Flutter compile-time API credentials (never commit these).
 /api_keys.local.json
-/firebase_options.local.json
 
 # Symbolication related
 app.*.symbols

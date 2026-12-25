@@ -1,37 +1,44 @@
 # Keamanan
 
-## Token Football-Data.org
+## Supabase Authentication dan database
 
-- API key Football-Data.org adalah kredensial layanan, bukan rahasia yang dapat disimpan aman di Flutter. `--dart-define`, file lokal, obfuscation, assets, dan APK/Web bundle tidak menyembunyikannya dari pengguna yang mengunduh aplikasi.
-- Gunakan `api_keys.local.json` hanya untuk pengembangan lokal. File itu dikecualikan dari Git. Jangan memasukkan token ke source code, output build, screenshot, log, issue, dokumentasi, atau laporan.
-- Audit menemukan token berbentuk kredensial dalam panduan lokal pada revisi repository sebelumnya. Nilai sudah diganti placeholder pada working tree ini, tetapi pernah diterbitkan di riwayat GitHub. **Rotasikan token Football-Data.org yang bersangkutan sekarang melalui dashboard provider.** Perubahan ini tidak merotasi kredensial dan tidak menulis ulang riwayat Git.
-- Jangan membangun atau menerbitkan APK/Web publik yang mengandung shared token.
+- TOUCHLINE memakai Supabase Auth untuk email/kata sandi dan sesi tamu anonim.
+- Publishable key di aplikasi klien memang bersifat publik. Akses data dilindungi Row Level Security (RLS).
+- Jangan pernah memasukkan Supabase secret key, service_role key, database password, atau kredensial SMTP ke aplikasi Flutter, compile-time define, assets, atau repository.
+- Tabel profiles, favorite_competitions, dan favorite_teams mengaktifkan RLS. Policy membatasi akses berdasarkan auth.uid() terhadap id atau user_id milik sesi aktif.
+- Metadata nama tampilan dapat diedit pengguna. Jangan gunakan user_metadata sebagai dasar keputusan otorisasi.
+- Sesi tamu disimpan pada perangkat yang membuatnya. Pengguna perlu menghubungkan email untuk mempertahankan identitas dan sinkronisasi lintas perangkat.
+
+## Token penyedia data sepak bola
+
+- API key Football-Data.org, API-Football, dan SportMonks adalah kredensial layanan, bukan rahasia yang dapat disimpan aman di Flutter.
+- Compile-time define, file lokal, obfuscation, assets, dan APK/Web bundle tidak menyembunyikan key dari pengguna yang mengunduh aplikasi.
+- Gunakan api_keys.local.json hanya untuk pengembangan lokal. File tersebut dikecualikan dari Git.
+- Audit sebelumnya menemukan token Football-Data.org pernah diterbitkan dalam riwayat GitHub. Rotasikan token yang bersangkutan melalui dashboard provider; perubahan source code tidak merotasi kredensial dan tidak menulis ulang riwayat Git.
 
 ## Desain proxy backend untuk deployment publik
 
-```text
-Flutter app -- HTTPS + Firebase ID token --> TOUCHLINE API proxy
-                                              | verifies Firebase ID token
-                                              | applies endpoint allowlist and per-user/IP quota
-                                              | adds server-only X-Auth-Token
-                                              v
-                                      Football-Data.org API v4
-```
+Flutter app -- HTTPS + Supabase access token --> TOUCHLINE API proxy
+                                                | verifies Supabase JWT
+                                                | applies endpoint allowlist and per-user/IP quota
+                                                | adds server-only football provider token
+                                                v
+                                        Football data providers
 
 Recommended controls:
 
-1. Store the Football-Data.org key in the hosting provider's secret manager; never return it to the client or log authorization headers.
-2. Accept only the app's required read-only routes and validate competition codes, season IDs, date ranges, pagination, and query sizes server-side.
-3. Verify Firebase ID tokens with the Firebase Admin SDK. Treat Firebase API keys and client checks as public; enforce all authorization and request quotas on the server.
-4. Apply per-user and per-IP rate limits, short response caching, upstream quota monitoring, bounded retries, and circuit breaking. Do not fan out a single client request into unbounded upstream calls.
-5. Return sanitized status/error bodies and cache timestamps/source metadata. Never translate an upstream failure into invented scores, fixtures, teams, or standings.
-6. Configure CORS for the production app origins only. The proxy should use HTTPS and preserve upstream status semantics (including 401, 403, 404, and 429) without exposing the provider credential.
+1. Simpan key provider di secret manager sisi server; jangan pernah kembalikan key ke klien atau catat authorization header ke log.
+2. Verifikasi token Supabase di server dan terapkan allowlist endpoint serta kuota per pengguna/IP.
+3. Terapkan caching singkat, monitoring kuota upstream, retry terbatas, dan circuit breaker.
+4. Kembalikan status/error yang disanitasi. Jangan mengganti kegagalan API dengan skor, jadwal, klub, atau klasemen fiktif.
+5. Batasi CORS ke origin aplikasi produksi dan gunakan HTTPS.
 
-This repository has no proxy server implementation or production Firebase project. The design above is a deployment plan, not a claimed production control.
+Repository ini belum menyertakan proxy data sepak bola production. Rancangan di atas adalah rencana deployment, bukan kontrol production yang sudah aktif.
 
-## Other controls and known scope
+## Email verification
 
-- API requests use HTTPS, `X-Auth-Token`, and do not log token/header/body values.
-- Cache contains public football responses and local favorites, not passwords or API credentials.
-- Firebase Authentication is client-integrated when configured. Account ID does not currently scope the local favorites store, and favorites are not synchronized or protected account data.
-- Current email/password flow does not include email verification, password reset, or account deletion. Configure and validate these before using the app for a public account product.
+- Pendaftaran email memakai template Supabase Auth Confirm signup.
+- Upgrade akun tamu ke email memakai template Change email address.
+- Template HTML TOUCHLINE tersedia di folder email_templates.
+- Project TOUCHLINE berada di organisasi Free dan dibuat setelah 3 Juni 2026. Supabase membatasi perubahan template Auth untuk project Free baru yang masih memakai layanan email bawaan. Custom SMTP, Send Email Hook, atau paket berbayar diperlukan sebelum template HTML branded dapat diaktifkan.
+- Simpan kredensial SMTP hanya di konfigurasi terlindungi Supabase. Jangan commit ke repository.
