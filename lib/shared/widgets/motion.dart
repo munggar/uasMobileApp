@@ -137,14 +137,19 @@ class NumberTicker extends StatelessWidget {
     if (value == null) return Text(placeholder, style: style);
 
     final reduced = MediaQuery.disableAnimationsOf(context);
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: value!.toDouble()),
-      duration: reduced ? Duration.zero : duration,
-      curve: Curves.easeOutCubic,
-      builder: (context, current, _) => Text(
-        '$prefix${current.round()}$suffix',
-        style: style,
-        textAlign: TextAlign.center,
+    return Semantics(
+      label: '$prefix$value$suffix',
+      child: ExcludeSemantics(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: value!.toDouble()),
+          duration: reduced ? Duration.zero : duration,
+          curve: Curves.easeOutCubic,
+          builder: (context, current, _) => Text(
+            '$prefix${current.round()}$suffix',
+            style: style,
+            textAlign: TextAlign.center,
+          ),
+        ),
       ),
     );
   }
