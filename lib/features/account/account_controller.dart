@@ -153,6 +153,9 @@ class AccountController extends ChangeNotifier {
     String password, {
     String? displayName,
   }) async {
+    if (password.length < 8) {
+      throw const AccountException('Gunakan kata sandi minimal 8 karakter.');
+    }
     final gateway = _requireGateway();
     final normalizedEmail = email.trim();
     final current = gateway.currentIdentity;
@@ -180,6 +183,9 @@ class AccountController extends ChangeNotifier {
   }
 
   Future<void> completeGuestUpgrade(String password) async {
+    if (password.length < 8) {
+      throw const AccountException('Gunakan kata sandi minimal 8 karakter.');
+    }
     final gateway = _requireGateway();
     await gateway.completeGuestUpgrade(password);
     _identity = gateway.currentIdentity;
@@ -239,6 +245,7 @@ class AccountController extends ChangeNotifier {
     _profileDisplayName = null;
     _pendingEmail = null;
     _guestUpgradePasswordPending = false;
+    _passwordRecoveryPending = false;
     notifyListeners();
   }
 
