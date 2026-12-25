@@ -1611,9 +1611,11 @@ class _StandingsTable extends StatelessWidget {
                           ),
                         ),
                         DataCell(
-                          Text(
-                            '${item.points}',
-                            style: const TextStyle(fontWeight: FontWeight.w900),
+                          NumberTicker(
+                            value: item.points,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                         ),
                       ],
@@ -2900,12 +2902,27 @@ class TeamDetailSheet extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TeamLogo(teamName: team.name, crestUrl: team.crest),
+          Hero(
+            tag: 'team-crest-${team.id}',
+            child: Material(
+              color: Colors.transparent,
+              child: TeamLogo(teamName: team.name, crestUrl: team.crest),
+            ),
+          ),
           const SizedBox(height: 10),
-          Text(
-            team.name,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+          Hero(
+            tag: 'team-name-${team.id}',
+            child: Material(
+              color: Colors.transparent,
+              child: Text(
+                team.name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
           ),
           if (team.shortName != null)
             ListTile(
@@ -3054,8 +3071,28 @@ class FavoritesPage extends StatelessWidget {
             ),
           ...store.teams.map(
             (team) => ListTile(
-              leading: TeamLogo(teamName: team.name, crestUrl: team.crest),
-              title: Text(team.name),
+              leading: Hero(
+                tag: 'team-crest-${team.id}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: TeamLogo(teamName: team.name, crestUrl: team.crest),
+                ),
+              ),
+              title: Hero(
+                tag: 'team-name-${team.id}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: Text(
+                    team.name,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ),
+              onTap: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => TeamDetailSheet(team: team),
+              ),
               trailing: IconButton(
                 onPressed: () => store.toggleTeam(team),
                 icon: Icon(Icons.favorite, color: tokens.coral),
