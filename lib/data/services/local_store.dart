@@ -7,11 +7,23 @@ class LocalStore {
   static const _favoriteTeamsKey = 'touchline.favoriteTeams.v1';
   static const _cachePrefix = 'touchline.cache.v1.';
   static const _restrictedKey = 'touchline.restricted.v1';
+  static const _favoritesMigratedKey = 'touchline.favoritesCloudMigration.v1';
+
+  Future<bool> hasMigratedFavoritesToCloud() async =>
+      (await SharedPreferences.getInstance()).getBool(_favoritesMigratedKey) ??
+      false;
+
+  Future<void> markFavoritesMigratedToCloud() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_favoritesMigratedKey, true);
+  }
+
   Future<Set<String>> readRestricted() async =>
       (await SharedPreferences.getInstance())
           .getStringList(_restrictedKey)
           ?.toSet() ??
       {};
+
   Future<void> addRestricted(String route) async {
     final prefs = await SharedPreferences.getInstance();
     final routes = (prefs.getStringList(_restrictedKey) ?? <String>[]).toSet()
