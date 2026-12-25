@@ -32,6 +32,19 @@ void main() {
     expect(await LocalStore().readFavorites(), isEmpty);
   });
 
+  test('cloud migration marker is scoped to each account UID', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = LocalStore();
+
+    expect(await storage.hasMigratedFavoritesToCloud('account-a'), isFalse);
+    expect(await storage.hasMigratedFavoritesToCloud('guest-b'), isFalse);
+
+    await storage.markFavoritesMigratedToCloud('account-a');
+
+    expect(await storage.hasMigratedFavoritesToCloud('account-a'), isTrue);
+    expect(await storage.hasMigratedFavoritesToCloud('guest-b'), isFalse);
+  });
+
   test('legacy local favorites remain available until a user signs in', () async {
     SharedPreferences.setMockInitialValues({
       'touchline.favorites.v1': ['competition:PL'],
