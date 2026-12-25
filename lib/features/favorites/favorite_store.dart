@@ -78,7 +78,10 @@ class FavoriteStore extends ChangeNotifier {
       await _storage.writeFavoritesOwner(null);
       return;
     }
-    await _storage.writeFavoritesOwner(userId);
+    final recordedOwner = await _storage.readFavoritesOwner();
+    if (recordedOwner == null || recordedOwner == userId) {
+      await _storage.writeFavoritesOwner(userId);
+    }
     if (code == null || code.isEmpty) return;
 
     await _queueAndFlush(
@@ -105,7 +108,10 @@ class FavoriteStore extends ChangeNotifier {
       await _storage.writeFavoritesOwner(null);
       return;
     }
-    await _storage.writeFavoritesOwner(userId);
+    final recordedOwner = await _storage.readFavoritesOwner();
+    if (recordedOwner == null || recordedOwner == userId) {
+      await _storage.writeFavoritesOwner(userId);
+    }
     await _queueAndFlush(
       userId,
       {
@@ -201,6 +207,13 @@ class FavoriteStore extends ChangeNotifier {
       final migrationPending =
           !await _storage.hasMigratedFavoritesToCloud(userId);
       final mayImportLegacy = localOwner == null || localOwner == userId;
+      if (!mayImportLegacy) {
+        // Hide the previous account's cache immediately, before network reads.
+        _keys.clear();
+        _teams.clear();
+        await _storage.writeFavorites(_keys);
+        await _storage.writeFavoriteTeams(const []);
+      }
       final cloudCompetitions = await client
           .from('favorite_competitions')
           .select('competition_code');
@@ -283,7 +296,6 @@ class FavoriteStore extends ChangeNotifier {
       // network fails, the queue remains durable and the UI retains the user's
       // latest intended state.
       await _flushPendingChanges(client, userId);
-      if (_syncError == null) _syncError = null;
     } on Object {
       _syncError = 'Sinkronisasi tertunda; perubahan favorit disimpan lokal.';
     }
