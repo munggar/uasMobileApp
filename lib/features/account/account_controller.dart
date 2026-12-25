@@ -242,6 +242,18 @@ class AccountController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> completePasswordRecovery(String password) async {
+    if (password.length < 8) {
+      throw const AccountException('Gunakan kata sandi minimal 8 karakter.');
+    }
+    await _requireGateway().updatePassword(password);
+    _identity = _gateway?.currentIdentity;
+    _passwordRecoveryPending = false;
+    _pendingEmail = null;
+    await _syncProfile();
+    notifyListeners();
+  }
+
   Future<void> _syncProfile() async {
     final current = _identity;
     final supabase = client;
