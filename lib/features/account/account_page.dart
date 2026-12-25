@@ -204,11 +204,12 @@ class _AccountPageState extends State<AccountPage> {
                     icon: const Icon(Icons.person_outline),
                     label: const Text('Lanjutkan sebagai tamu'),
                   ),
-                ] else if (widget.account.emailConfirmationPending) ...[
+                ] else if (widget.account.emailConfirmationPending ||
+                    widget.account.guestUpgradePasswordPending) ...[
                   _ConfirmationPanel(
                     email: widget.account.email ?? '',
-                    guestUpgrade: widget.account.hasSession &&
-                        widget.account.isGuest,
+                    guestUpgrade: widget.account.guestUpgradePasswordPending,
+                    emailVerified: widget.account.emailVerified,
                     password: _password,
                     busy: _busy,
                     onConfirm: widget.account.hasSession &&
@@ -326,6 +327,7 @@ class _ConfirmationPanel extends StatelessWidget {
   const _ConfirmationPanel({
     required this.email,
     required this.guestUpgrade,
+    required this.emailVerified,
     required this.password,
     required this.busy,
     required this.onConfirm,
@@ -333,6 +335,7 @@ class _ConfirmationPanel extends StatelessWidget {
 
   final String email;
   final bool guestUpgrade;
+  final bool emailVerified;
   final TextEditingController password;
   final bool busy;
   final VoidCallback onConfirm;
@@ -352,9 +355,11 @@ class _ConfirmationPanel extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Tautan konfirmasi TOUCHLINE telah diminta untuk $email. Buka email tersebut dan tekan tombol konfirmasi.',
+            emailVerified
+                ? 'Email $email berhasil dikonfirmasi. Buat kata sandi untuk menyelesaikan upgrade akun tamu.'
+                : 'Tautan konfirmasi TOUCHLINE telah diminta untuk $email. Buka email tersebut dan tekan tombol konfirmasi.',
           ),
-          if (guestUpgrade) ...[
+          if (guestUpgrade && emailVerified) ...[
             const SizedBox(height: 12),
             const Text(
               'Setelah email terkonfirmasi, kembali ke aplikasi dan buat kata sandi. Data tamu dan favorit tetap menggunakan UID yang sama.',
@@ -374,9 +379,11 @@ class _ConfirmationPanel extends StatelessWidget {
           FilledButton(
             onPressed: busy ? null : onConfirm,
             child: Text(
-              guestUpgrade
-                  ? 'Saya sudah konfirmasi — aktifkan akun'
-                  : 'Saya sudah konfirmasi',
+              guestUpgrade && emailVerified
+                  ? 'Aktifkan akun TOUCHLINE'
+                  : guestUpgrade
+                      ? 'Saya sudah konfirmasi email'
+                      : 'Saya sudah konfirmasi',
             ),
           ),
         ],
