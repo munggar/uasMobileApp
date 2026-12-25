@@ -277,8 +277,7 @@ class _AccountPageState extends State<AccountPage> {
                     emailVerified: widget.account.emailVerified,
                     password: _password,
                     busy: _busy,
-                    onConfirm: widget.account.hasSession &&
-                            widget.account.isGuest
+                    onConfirm: widget.account.guestUpgradePasswordPending
                         ? _completeGuestUpgrade
                         : _checkConfirmation,
                   ),
@@ -347,7 +346,7 @@ class _AccountPageState extends State<AccountPage> {
                     ],
                     decoration: const InputDecoration(
                       labelText: 'Kata sandi',
-                      helperText: 'Minimal 6 karakter',
+                      helperText: 'Minimal 8 karakter',
                       border: OutlineInputBorder(),
                     ),
                     onSubmitted: (_) => _busy ? null : _submit(),
