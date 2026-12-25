@@ -69,6 +69,7 @@ Folder supabase/migrations menyimpan skema yang sudah diterapkan ke project.
 - profiles: satu baris per pengguna Auth; trigger membuat dan memperbarui row setelah insert/update pengguna.
 - favorite_competitions: kode kompetisi yang disimpan tiap user.
 - favorite_teams: id tim serta metadata crest/nama yang disimpan tiap user.
+- Index tunggal pada `user_id` dihapus karena unique index `(user_id, competition_code)` dan `(user_id, team_id)` sudah mendukung filter berdasarkan user_id.
 
 Semua tabel mengaktifkan RLS. Policy menggunakan auth.uid() terhadap id atau user_id. Anonymous Auth juga mendapat role PostgreSQL authenticated, sehingga kebijakan tetap membatasi baris ke UID sesi tersebut.
 
