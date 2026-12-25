@@ -37,6 +37,7 @@ class AccountController extends ChangeNotifier {
 
   AuthGateway? _gateway;
   AccountIdentity? _identity;
+  String? _profileDisplayName;
   String? _configurationError;
   String? _pendingEmail;
   bool _guestUpgradePasswordPending = false;
@@ -51,7 +52,7 @@ class AccountController extends ChangeNotifier {
   bool get isGuest => _identity == null || _identity!.isAnonymous;
   String? get userId => _identity?.uid;
   String? get email => _identity?.email ?? _pendingEmail;
-  String? get displayName => _identity?.displayName;
+  String? get displayName => _identity?.displayName ?? _profileDisplayName;
   bool get emailVerified => _identity?.emailVerified ?? false;
   bool get emailConfirmationPending => _pendingEmail != null;
   bool get guestUpgradePasswordPending => _guestUpgradePasswordPending;
@@ -132,6 +133,7 @@ class AccountController extends ChangeNotifier {
     final gateway = _requireGateway();
     await gateway.signIn(email.trim(), password);
     _identity = gateway.currentIdentity;
+    _profileDisplayName = null;
     _pendingEmail = null;
     _guestUpgradePasswordPending = false;
     await _syncProfile();
@@ -204,8 +206,21 @@ class AccountController extends ChangeNotifier {
     if (_identity == null || _identity!.isAnonymous) {
       throw const AccountException('Masuk dengan akun email terlebih dahulu.');
     }
-    await gateway.updateProfile(displayName.trim());
+    final normalizedName = displayName.trim();
+    await gateway.updateProfile(normalizedName);
     _identity = gateway.currentIdentity;
+    final supabase = client;
+    final userId = _identity?.uid;
+    if (supabase == null || userId == null) {
+      throw const AccountException('Koneksi database profil belum tersedia.');
+    }
+    await supabase.from('profiles').upsert({
+      'id': userId,
+      'email': _identity?.email,
+      'display_name': normalizedName.isEmpty ? null : normalizedName,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    _profileDisplayName = normalizedName.isEmpty ? null : normalizedName;
     await _syncProfile();
     notifyListeners();
   }
@@ -214,6 +229,7 @@ class AccountController extends ChangeNotifier {
     final gateway = _gateway;
     if (gateway != null) await gateway.signOut();
     _identity = null;
+    _profileDisplayName = null;
     _pendingEmail = null;
     _guestUpgradePasswordPending = false;
     notifyListeners();
@@ -231,6 +247,16 @@ class AccountController extends ChangeNotifier {
         if (current.displayName != null) 'display_name': current.displayName,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       });
+      final row = await supabase
+          .from('profiles')
+          .select('display_name')
+          .eq('id', current.uid)
+          .maybeSingle();
+      final storedName = row?['display_name'];
+      _profileDisplayName =
+          storedName is String && storedName.trim().isNotEmpty
+          ? storedName.trim()
+          : null;
       _profileSyncError = null;
     } on Object {
       // Auth remains usable; the auth.users trigger also creates the profile.
@@ -269,7 +295,7 @@ class SupabaseAuthGateway implements AuthGateway {
   AccountIdentity? get currentIdentity {
     final user = _client.auth.currentUser;
     if (user == null) return null;
-    final rawName = user.userMetadata['display_name'];
+    final rawName = user.userMetadata?['display_name'];
     return AccountIdentity(
       uid: user.id,
       email: user.email,
