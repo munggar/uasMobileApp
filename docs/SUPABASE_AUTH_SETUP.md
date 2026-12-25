@@ -1,6 +1,6 @@
 # TOUCHLINE — Supabase Authentication
 
-TOUCHLINE menggunakan Supabase Auth menggantikan Firebase Authentication. Flutter memakai rilis stabil `supabase_flutter: ^2.18.6`, bukan prerelease SDK v3. Alur aplikasi mendukung email/kata sandi, konfirmasi email, sesi tamu anonim, upgrade tamu ke email, profil, dan sinkronisasi favorit.
+TOUCHLINE menggunakan Supabase Auth menggantikan Firebase Authentication. Flutter memakai rilis stabil `supabase_flutter: ^2.18.6` dan Material UI mandiri `material_ui: ^1.14.0`. Minimum toolchain proyek adalah Flutter 3.47.0 dan Dart 3.13.4. Alur aplikasi mendukung email/kata sandi, konfirmasi email, sesi tamu anonim, upgrade tamu ke email, profil, dan sinkronisasi favorit.
 
 ## Project Supabase
 
