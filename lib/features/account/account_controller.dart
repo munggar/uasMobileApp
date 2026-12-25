@@ -249,6 +249,14 @@ class AccountController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> requestPasswordReset(String email) async {
+    final normalizedEmail = email.trim();
+    if (normalizedEmail.isEmpty) {
+      throw const AccountException('Masukkan email akun terlebih dahulu.');
+    }
+    await _requireGateway().requestPasswordReset(normalizedEmail);
+  }
+
   Future<void> completePasswordRecovery(String password) async {
     if (password.length < 8) {
       throw const AccountException('Gunakan kata sandi minimal 8 karakter.');
@@ -294,9 +302,7 @@ class AccountController extends ChangeNotifier {
     final gateway = _gateway;
     if (gateway == null) {
       throw AccountException(
-        'Login Supabase belum aktif. ' +
-            (_configurationError ??
-                'Periksa konfigurasi project TOUCHLINE.'),
+        'Login Supabase belum aktif. ${_configurationError ?? 'Periksa konfigurasi project TOUCHLINE.'}',
       );
     }
     return gateway;
