@@ -35,6 +35,7 @@ abstract interface class AuthGateway {
 }
 
 class AccountController extends ChangeNotifier {
+  // ignore: prefer_initializing_formals
   AccountController({AuthGateway? gateway}) : _gateway = gateway;
 
   AuthGateway? _gateway;
