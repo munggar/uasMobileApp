@@ -70,15 +70,24 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> _completeGuestUpgrade() async {
-    if (_password.text.isEmpty) {
-      setState(() => _error = 'Masukkan kata sandi baru untuk akunmu.');
-      return;
-    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
+      // Refresh first so the screen can reveal the password field after the
+      // confirmation link has been opened outside the currently active app.
+      await widget.account.refreshIdentity();
+      if (!widget.account.emailVerified) {
+        throw const AccountException(
+          'Email belum terkonfirmasi. Buka email TOUCHLINE dan tekan tautan konfirmasinya terlebih dahulu.',
+        );
+      }
+      if (_password.text.isEmpty) {
+        throw const AccountException(
+          'Email sudah terkonfirmasi. Masukkan kata sandi baru untuk akunmu.',
+        );
+      }
       await widget.account.completeGuestUpgrade(_password.text);
       _password.clear();
       if (mounted) Navigator.of(context).pop();
