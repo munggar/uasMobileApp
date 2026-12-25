@@ -39,6 +39,7 @@ class AccountController extends ChangeNotifier {
   AccountIdentity? _identity;
   String? _configurationError;
   String? _pendingEmail;
+  bool _guestUpgradePasswordPending = false;
   String? _profileSyncError;
   bool _initialized = false;
   Future<void>? _initialization;
@@ -53,6 +54,7 @@ class AccountController extends ChangeNotifier {
   String? get displayName => _identity?.displayName;
   bool get emailVerified => _identity?.emailVerified ?? false;
   bool get emailConfirmationPending => _pendingEmail != null;
+  bool get guestUpgradePasswordPending => _guestUpgradePasswordPending;
   String? get configurationError => _configurationError;
   String? get profileSyncError => _profileSyncError;
   SupabaseClient? get client => _gateway?.client;
@@ -131,6 +133,7 @@ class AccountController extends ChangeNotifier {
     await gateway.signIn(email.trim(), password);
     _identity = gateway.currentIdentity;
     _pendingEmail = null;
+    _guestUpgradePasswordPending = false;
     await _syncProfile();
     notifyListeners();
   }
@@ -158,7 +161,11 @@ class AccountController extends ChangeNotifier {
 
     _identity = gateway.currentIdentity;
     _pendingEmail = needsConfirmation ? normalizedEmail : null;
-    if (!needsConfirmation) await _syncProfile();
+    _guestUpgradePasswordPending = current?.isAnonymous == true;
+    if (!needsConfirmation) {
+      _guestUpgradePasswordPending = false;
+      await _syncProfile();
+    }
     notifyListeners();
     return needsConfirmation;
   }
@@ -173,6 +180,7 @@ class AccountController extends ChangeNotifier {
       );
     }
     _pendingEmail = null;
+    _guestUpgradePasswordPending = false;
     await _syncProfile();
     notifyListeners();
   }
@@ -207,6 +215,7 @@ class AccountController extends ChangeNotifier {
     if (gateway != null) await gateway.signOut();
     _identity = null;
     _pendingEmail = null;
+    _guestUpgradePasswordPending = false;
     notifyListeners();
   }
 
