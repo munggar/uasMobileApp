@@ -26,7 +26,7 @@ Football-Data.org saat ini mengizinkan origin `http://localhost`. Gunakan hostna
 - Cache lokal persisten untuk data API dan fallback offline saat request gagal.
 - Tema sistem, terang, dan gelap.
 - Logo klub dari URL crest API dengan fallback.
-- Supabase Authentication (email/kata sandi, konfirmasi email, sesi tamu anonim, dan upgrade tamu dengan mempertahankan UID). Profil dan favorit klub/kompetisi tersinkron ke Supabase dengan RLS.
+- Supabase Authentication (email/kata sandi, konfirmasi email, sesi tamu anonim, upgrade tamu dengan mempertahankan UID, serta reset password). Profil dan favorit klub/kompetisi tersinkron ke Supabase dengan RLS.
 
 Kompetisi yang terintegrasi: FIFA World Cup (`WC`), UEFA Champions League (`CL`), Bundesliga (`BL1`), Eredivisie (`DED`), Campeonato Brasileiro Série A (`BSA`), La Liga (`PD`), Ligue 1 (`FL1`), EFL Championship (`ELC`), Primeira Liga (`PPL`), UEFA European Championship (`EC`), Serie A (`SA`), dan Premier League (`PL`). Ketersediaan endpoint bergantung pada paket akun; paket gratis membatasi jumlah request. Kesalahan akses ditampilkan, bukan diganti data fiktif. Klasemen UEFA European Championship tidak tersedia pada paket yang diuji dan memang tidak dibuat-buat.
 
