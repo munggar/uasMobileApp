@@ -181,7 +181,7 @@ class FavoriteStore extends ChangeNotifier {
 
   Future<void> _mergeAndUpload(SupabaseClient client, String userId) async {
     try {
-      final migrateLegacy = !await _storage.hasMigratedFavoritesToCloud();
+      final migrateLegacy = !await _storage.hasMigratedFavoritesToCloud(userId);
       final cloudCompetitions = await client
           .from('favorite_competitions')
           .select('competition_code');
@@ -258,7 +258,7 @@ class FavoriteStore extends ChangeNotifier {
             onConflict: 'user_id,team_id',
           );
         }
-        await _storage.markFavoritesMigratedToCloud();
+        await _storage.markFavoritesMigratedToCloud(userId);
       }
       _syncError = null;
     } on Object {
