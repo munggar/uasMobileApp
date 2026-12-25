@@ -49,6 +49,30 @@ void main() {
     expect(account.isGuest, isFalse);
   });
 
+  test('password recovery normalizes email and updates the password through Auth', () async {
+    final gateway = _FakeAuthGateway();
+    final account = AccountController(gateway: gateway);
+    addTearDown(account.dispose);
+
+    await account.requestPasswordReset('  person@example.test  ');
+    expect(gateway.passwordResetEmail, 'person@example.test');
+
+    await account.completePasswordRecovery('new-strong-pass');
+    expect(gateway.updatedPassword, 'new-strong-pass');
+  });
+
+  test('password recovery enforces the minimum password length', () async {
+    final gateway = _FakeAuthGateway();
+    final account = AccountController(gateway: gateway);
+    addTearDown(account.dispose);
+
+    await expectLater(
+      account.completePasswordRecovery('short'),
+      throwsA(isA<AccountException>()),
+    );
+    expect(gateway.updatedPassword, isNull);
+  });
+
   test('login is blocked with a clear message when Supabase is not configured', () async {
     final account = AccountController();
     addTearDown(account.dispose);
@@ -113,6 +137,8 @@ class _FakeAuthGateway implements AuthGateway {
   int registerCalls = 0;
   int signInCalls = 0;
   String? signedInEmail;
+  String? passwordResetEmail;
+  String? updatedPassword;
 
   @override
   SupabaseClient? get client => null;
@@ -188,10 +214,14 @@ class _FakeAuthGateway implements AuthGateway {
   }
 
   @override
-  Future<void> requestPasswordReset(String email) async {}
+  Future<void> requestPasswordReset(String email) async {
+    passwordResetEmail = email;
+  }
 
   @override
-  Future<void> updatePassword(String password) async {}
+  Future<void> updatePassword(String password) async {
+    updatedPassword = password;
+  }
 
   @override
   Future<void> signOut() async {
