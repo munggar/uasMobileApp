@@ -26,7 +26,7 @@ Football-Data.org saat ini mengizinkan origin `http://localhost`. Gunakan hostna
 - Cache lokal persisten untuk data API dan fallback offline saat request gagal.
 - Tema sistem, terang, dan gelap.
 - Logo klub dari URL crest API dengan fallback.
-- Akun Firebase Authentication (email/kata sandi, akses tamu anonim, dan upgrade tamu) setelah konfigurasi Firebase tersedia.
+- Supabase Authentication (email/kata sandi, konfirmasi email, sesi tamu anonim, dan upgrade tamu dengan mempertahankan UID). Profil dan favorit klub/kompetisi tersinkron ke Supabase dengan RLS.
 
 Kompetisi yang terintegrasi: FIFA World Cup (`WC`), UEFA Champions League (`CL`), Bundesliga (`BL1`), Eredivisie (`DED`), Campeonato Brasileiro Série A (`BSA`), La Liga (`PD`), Ligue 1 (`FL1`), EFL Championship (`ELC`), Primeira Liga (`PPL`), UEFA European Championship (`EC`), Serie A (`SA`), dan Premier League (`PL`). Ketersediaan endpoint bergantung pada paket akun; paket gratis membatasi jumlah request. Kesalahan akses ditampilkan, bukan diganti data fiktif. Klasemen UEFA European Championship tidak tersedia pada paket yang diuji dan memang tidak dibuat-buat.
 
@@ -36,6 +36,6 @@ Kompetisi yang terintegrasi: FIFA World Cup (`WC`), UEFA Champions League (`CL`)
 
 Service HTTP memakai `dart:io`; transport dapat diganti untuk pengujian. SharedPreferences menyimpan favorit dan snapshot cache beserta timestamp. Scorers dan Teams tetap mengikuti hak akses paket API. Tampilan waktu memakai zona waktu perangkat.
 
-Dokumentasi: [API](docs/API_DOCUMENTATION.md), [arsitektur](docs/ARCHITECTURE.md), [sistem desain](docs/DESIGN_SYSTEM.md), [motion](docs/ANIMATION_GUIDE.md), [keamanan](docs/SECURITY.md), [Firebase Authentication](docs/FIREBASE_AUTH_SETUP.md), [testing](docs/TESTING_REPORT.md), dan [audit koreksi API](UAS_ARIZAL_API_AUDIT_CORRECTION_REPORT.md).
+Dokumentasi: [API](docs/API_DOCUMENTATION.md), [arsitektur](docs/ARCHITECTURE.md), [sistem desain](docs/DESIGN_SYSTEM.md), [motion](docs/ANIMATION_GUIDE.md), [keamanan](docs/SECURITY.md), [Supabase Authentication](docs/SUPABASE_AUTH_SETUP.md), [testing](docs/TESTING_REPORT.md), dan [audit koreksi API](UAS_ARIZAL_API_AUDIT_CORRECTION_REPORT.md).
 
 Font lokal dan lisensinya: [Font licenses](docs/FONT_LICENSES.md). Stage 4: [build](docs/STAGE_4_BUILD_REPORT.md), [device QA](docs/STAGE_4_DEVICE_QA_REPORT.md), [API validation](docs/STAGE_4_API_VALIDATION_REPORT.md), [security](docs/STAGE_4_SECURITY_REPORT.md).
