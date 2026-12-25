@@ -138,6 +138,7 @@ class _SearchPageState extends State<SearchPage> {
         return (items: items, warning: null);
       case _SearchScope.clubs:
         final items = <_SearchResult>[];
+        final seenTeamIds = <int>{};
         final errors = <Object>[];
         for (var start = 0; start < competitions.length; start += 3) {
           if (!mounted || generation != _generation) break;
@@ -170,7 +171,12 @@ class _SearchPageState extends State<SearchPage> {
             }),
           );
           for (final result in batchResults) {
-            items.addAll(result.items);
+            items.addAll(
+              result.items.where((entry) {
+                final team = entry.value as Team;
+                return seenTeamIds.add(team.id);
+              }),
+            );
             if (result.error != null) errors.add(result.error!);
           }
           if (mounted && generation == _generation) {
@@ -415,8 +421,23 @@ class _SearchPageState extends State<SearchPage> {
     if (value is Team) {
       return ListTile(
         contentPadding: EdgeInsets.zero,
-        leading: TeamLogo(teamName: value.name, crestUrl: value.crest),
-        title: Text(result.title),
+        leading: Hero(
+          tag: 'team-crest-${value.id}',
+          child: Material(
+            color: Colors.transparent,
+            child: TeamLogo(teamName: value.name, crestUrl: value.crest),
+          ),
+        ),
+        title: Hero(
+          tag: 'team-name-${value.id}',
+          child: Material(
+            color: Colors.transparent,
+            child: Text(
+              result.title,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+        ),
         subtitle: Text(subtitle),
         onTap: () => widget.onOpenTeam(value),
       );
