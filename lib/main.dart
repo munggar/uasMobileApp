@@ -170,10 +170,10 @@ class _ShellState extends State<Shell> {
             builder: (_) => SearchPage(
               api: api,
               onOpenMatch: (id) => _openMatch(context, api, id),
-              onOpenTeam: (team) => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => TeamDetailSheet(team: team),
+              onOpenTeam: (team) => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => TeamDetailPage(team: team),
+                ),
               ),
               onOpenCompetition: (code) {
                 final index = competitions.indexWhere(
@@ -2892,6 +2892,26 @@ class _MatchDetailPageState extends State<MatchDetailPage>
   );
 }
 
+class TeamDetailPage extends StatelessWidget {
+  const TeamDetailPage({super.key, required this.team});
+
+  final Team team;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('DETAIL KLUB'),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+    ),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: TeamDetailSheet(team: team),
+      ),
+    ),
+  );
+}
+
 class TeamDetailSheet extends StatelessWidget {
   const TeamDetailSheet({super.key, required this.team});
   final Team team;
@@ -3088,10 +3108,10 @@ class FavoritesPage extends StatelessWidget {
                   ),
                 ),
               ),
-              onTap: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => TeamDetailSheet(team: team),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => TeamDetailPage(team: team),
+                ),
               ),
               trailing: IconButton(
                 onPressed: () => store.toggleTeam(team),
