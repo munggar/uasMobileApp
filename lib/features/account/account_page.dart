@@ -254,6 +254,21 @@ class _AccountPageState extends State<AccountPage> {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: tokens.contentSecondary),
                 ),
+                if (widget.account.profileSyncError != null) ...[
+                  Card(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        widget.account.profileSyncError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 const SizedBox(height: 24),
                 if (!widget.account.isConfigured) ...[
                   const _SupabaseSetupMessage(),
@@ -543,7 +558,7 @@ String accountErrorMessage(Object error) {
     }
     if (message.contains('weak_password') ||
         message.contains('password should be at least')) {
-      return 'Kata sandi terlalu lemah. Gunakan minimal 6 karakter.';
+      return 'Kata sandi terlalu lemah. Gunakan minimal 8 karakter.';
     }
     if (message.contains('rate limit') ||
         message.contains('too many requests')) {
