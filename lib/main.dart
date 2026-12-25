@@ -1650,9 +1650,8 @@ class _StandingStat extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        NumberTicker(
-          value: value,
-          prefix: value > 0 && label == 'GD' ? '+' : '',
+        Text(
+          value > 0 && label == 'GD' ? '+$value' : '$value',
           style: TextStyle(
             color: tokens.contentPrimary,
             fontSize: 12,
