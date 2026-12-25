@@ -72,6 +72,10 @@ Folder supabase/migrations menyimpan skema yang sudah diterapkan ke project.
 
 Semua tabel mengaktifkan RLS. Policy menggunakan auth.uid() terhadap id atau user_id. Anonymous Auth juga mendapat role PostgreSQL authenticated, sehingga kebijakan tetap membatasi baris ke UID sesi tersebut.
 
+## Reset password
+
+Pada halaman Akun, pengguna dapat meminta email reset melalui tombol **Lupa kata sandi?**. Setelah tautan dibuka, Supabase mengirim event `passwordRecovery`; halaman Akun menampilkan form untuk menetapkan kata sandi baru (minimal 8 karakter). Pastikan callback `touchline://login-callback` atau origin web juga terdaftar sebagai redirect URL.
+
 ## Checklist uji setelah konfigurasi dashboard
 
 1. Daftar akun baru dan periksa email Confirm signup.
