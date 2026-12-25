@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="x-apple-disable-message-reformatting">
+    <meta http-equiv="x-ua-compatible" content="ie=edge">
+    <title>Verifikasi email TOUCHLINE</title>
+    <style>
+      body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+      table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+      table { border-collapse: collapse !important; }
+      img { border: 0; height: auto; line-height: 100%; outline: none; text-decoration: none; }
+      body { height: 100% !important; margin: 0 !important; padding: 0 !important; width: 100% !important; }
+      a { text-decoration: none; }
+      @media screen and (max-width: 600px) {
+        .email-shell { width: 100% !important; }
+        .email-gutter { padding-left: 24px !important; padding-right: 24px !important; }
+        .hero-title { font-size: 29px !important; line-height: 35px !important; }
+        .pitch-panel { padding: 26px 24px !important; }
+      }
+    </style>
+  </head>
+  <body style="margin:0; padding:0; background-color:#e9e7de; font-family:Arial, Helvetica, sans-serif; color:#1c2621;">
+    <div style="display:none; max-height:0; overflow:hidden; opacity:0; color:transparent;">
+      Satu langkah lagi sebelum kamu masuk ke dunia sepak bola TOUCHLINE.
+    </div>
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#e9e7de;">
+      <tr>
+        <td align="center" style="padding:38px 14px;">
+          <table role="presentation" class="email-shell" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; background-color:#fffdf7; border-radius:18px; overflow:hidden;">
+
+            <!-- Brand / pitch header -->
+            <tr>
+              <td class="pitch-panel" style="padding:30px 42px 34px; background-color:#153d32; background-image:linear-gradient(135deg,#153d32 0%,#102c25 100%);">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td align="left" valign="middle">
+                      <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                          <td valign="middle" style="padding-right:10px;">
+                            <div style="width:34px; height:34px; line-height:34px; text-align:center; border-radius:50%; background-color:#c7e36a; color:#153d32; font-size:19px; font-weight:bold;">⚽</div>
+                          </td>
+                          <td valign="middle" style="font-family:Arial, Helvetica, sans-serif; font-size:21px; line-height:24px; letter-spacing:2px; font-weight:800; color:#f2f0e8;">TOUCHLINE</td>
+                        </tr>
+                      </table>
+                    </td>
+                    <td align="right" valign="middle" style="font-size:10px; line-height:14px; font-weight:700; letter-spacing:1.6px; color:#c7e36a;">YOUR MATCHDAY COMPANION</td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;">
+                  <tr>
+                    <td style="border-top:1px solid #557166; font-size:1px; line-height:1px;">&nbsp;</td>
+                    <td width="72" align="center" style="font-size:9px; line-height:13px; letter-spacing:1px; font-weight:700; color:#c7e36a;">KICK OFF</td>
+                    <td style="border-top:1px solid #557166; font-size:1px; line-height:1px;">&nbsp;</td>
+                  </tr>
+                </table>
+                <div style="margin-top:12px; height:5px; border-radius:10px; background-color:#294f42;">
+                  <div style="width:34%; height:5px; border-radius:10px; background-color:#c7e36a;"></div>
+                </div>
+              </td>
+            </tr>
+
+            <!-- Main message -->
+            <tr>
+              <td class="email-gutter" style="padding:42px 48px 18px;">
+                <div style="display:inline-block; padding:7px 11px; border-radius:4px; background-color:#e9e7de; color:#153d32; font-size:10px; line-height:14px; letter-spacing:1.3px; font-weight:800; text-transform:uppercase;">ACCOUNT CONFIRMATION</div>
+                <h1 class="hero-title" style="margin:20px 0 14px; font-family:Arial, Helvetica, sans-serif; color:#1c2621; font-size:35px; line-height:41px; letter-spacing:-1px; font-weight:800;">
+                  SATU LANGKAH LAGI,<br> LALU MASUK KE LAPANGAN.
+                </h1>
+                <p style="margin:0 0 14px; color:#536057; font-size:15px; line-height:25px;">
+                  Halo, <strong style="color:#1c2621;">{{ .Email }}</strong>!
+                </p>
+                <p style="margin:0 0 28px; color:#536057; font-size:15px; line-height:25px;">
+                  Terima kasih sudah bergabung dengan TOUCHLINE. Konfirmasi alamat emailmu untuk mengaktifkan akun dan mulai mengikuti pertandingan, kompetisi, serta klub favoritmu.
+                </p>
+
+                <!-- CTA -->
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+                  <tr>
+                    <td align="center" bgcolor="#c7e36a" style="border-radius:7px;">
+                      <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block; padding:16px 25px; border:1px solid #c7e36a; border-radius:7px; color:#153d32; font-size:13px; line-height:18px; font-weight:800; letter-spacing:1px; text-transform:uppercase;">
+                        VERIFIKASI EMAIL &nbsp; →
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0 0 9px; color:#788279; font-size:12px; line-height:19px;">
+                  Tombol tidak dapat dibuka? Salin dan tempel tautan berikut ke browser:
+                </p>
+                <p style="margin:0 0 28px; word-break:break-all; color:#153d32; font-size:12px; line-height:19px;">
+                  <a href="{{ .ConfirmationURL }}" target="_blank" style="color:#153d32; text-decoration:underline;">{{ .ConfirmationURL }}</a>
+                </p>
+              </td>
+            </tr>
+
+            <!-- Football detail strip -->
+            <tr>
+              <td class="email-gutter" style="padding:0 48px 34px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f2f0e8; border-left:4px solid #d96b46;">
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <p style="margin:0 0 5px; color:#153d32; font-size:11px; line-height:15px; font-weight:800; letter-spacing:1px;">KEEP IT ON THE PITCH</p>
+                      <p style="margin:0; color:#66716a; font-size:12px; line-height:19px;">Jadwal, skor, klasemen, dan cerita pertandingan — semua dalam satu tempat.</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td class="email-gutter" style="padding:24px 48px 28px; background-color:#101a16;">
+                <p style="margin:0 0 8px; color:#f2f0e8; font-size:12px; line-height:18px; font-weight:700; letter-spacing:1.5px;">TOUCHLINE</p>
+                <p style="margin:0 0 14px; color:#b4beb6; font-size:11px; line-height:18px;">
+                  Email ini dikirim karena ada permintaan pendaftaran akun TOUCHLINE. Jika kamu tidak merasa membuat akun, abaikan email ini.
+                </p>
+                <div style="height:1px; background-color:#33483c; font-size:1px; line-height:1px;">&nbsp;</div>
+                <p style="margin:14px 0 0; color:#7f9085; font-size:10px; line-height:16px;">
+                  © TOUCHLINE · FOOTBALL, FOLLOWED CLOSER.
+                </p>
+              </td>
+            </tr>
+          </table>
+          <p style="margin:18px 0 0; color:#7b837d; font-size:10px; line-height:16px; text-align:center;">
+            Dibuat untuk para pencinta sepak bola.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
