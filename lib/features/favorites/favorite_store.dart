@@ -8,13 +8,15 @@ import '../../data/services/local_store.dart';
 import '../account/account_controller.dart';
 
 class FavoriteStore extends ChangeNotifier {
-  FavoriteStore(this._storage, {required AccountController account})
-    : _account = account {
+  FavoriteStore(this._storage, {AccountController? account})
+    : _account = account ?? AccountController(),
+      _ownsAccount = account == null {
     _account.addListener(_accountChanged);
   }
 
   final LocalStore _storage;
   final AccountController _account;
+  final bool _ownsAccount;
   Set<String> _keys = {};
   Map<int, Team> _teams = {};
   bool _ready = false;
@@ -125,10 +127,28 @@ class FavoriteStore extends ChangeNotifier {
   }
 
   void _accountChanged() {
+    final previousUserId = _lastSyncedUserId;
     final currentUserId = _account.userId;
-    if (currentUserId == _lastSyncedUserId) return;
+    if (currentUserId == previousUserId) return;
     _lastSyncedUserId = currentUserId;
-    if (_ready && currentUserId != null) unawaited(_syncFromCloud());
+
+    if (!_ready) return;
+    if (previousUserId != null && currentUserId == null) {
+      unawaited(_clearAfterSignOut());
+    } else if (currentUserId != null) {
+      unawaited(_syncFromCloud());
+    }
+  }
+
+  Future<void> _clearAfterSignOut() async {
+    await _waitForSync();
+    if (_account.userId != null) return;
+    _keys.clear();
+    _teams.clear();
+    await _storage.writeFavorites(_keys);
+    await _storage.writeFavoriteTeams(const []);
+    _syncError = null;
+    notifyListeners();
   }
 
   Future<void> _waitForSync() async {
@@ -250,6 +270,7 @@ class FavoriteStore extends ChangeNotifier {
   @override
   void dispose() {
     _account.removeListener(_accountChanged);
+    if (_ownsAccount) _account.dispose();
     super.dispose();
   }
 }
