@@ -67,6 +67,24 @@ void main() {
     expect(account.isGuest, isTrue);
   });
 
+  testWidgets('Masuk calls signIn instead of creating a new account', (tester) async {
+    final gateway = _FakeAuthGateway();
+    final account = AccountController(gateway: gateway);
+    addTearDown(account.dispose);
+    await account.initialize();
+
+    await tester.pumpWidget(MaterialApp(home: AccountPage(account: account)));
+    await tester.enterText(find.byType(TextField).at(0), 'person@example.test');
+    await tester.enterText(find.byType(TextField).at(1), 'strong-pass');
+    await tester.tap(find.text('Masuk'));
+    await tester.pumpAndSettle();
+
+    expect(gateway.signInCalls, 1);
+    expect(gateway.registerCalls, 0);
+    expect(gateway.signedInEmail, 'person@example.test');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('guest account screen fits a compact mobile viewport', (tester) async {
     final account = AccountController();
     addTearDown(account.dispose);
@@ -93,6 +111,7 @@ class _FakeAuthGateway implements AuthGateway {
   int anonymousSessions = 0;
   int upgradeCalls = 0;
   int registerCalls = 0;
+  int signInCalls = 0;
   String? signedInEmail;
 
   @override
@@ -109,6 +128,7 @@ class _FakeAuthGateway implements AuthGateway {
 
   @override
   Future<void> signIn(String email, String password) async {
+    signInCalls++;
     signedInEmail = email;
     _identity = AccountIdentity(
       uid: 'account-uid',
@@ -166,6 +186,12 @@ class _FakeAuthGateway implements AuthGateway {
       emailVerified: true,
     );
   }
+
+  @override
+  Future<void> requestPasswordReset(String email) async {}
+
+  @override
+  Future<void> updatePassword(String password) async {}
 
   @override
   Future<void> signOut() async {
