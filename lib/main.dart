@@ -484,8 +484,8 @@ class _HomePageState extends State<HomePage> {
                   letterSpacing: -1,
                 ),
               ),
-              const Text(
-                'IL CALCIO, OGNI GIORNO.',
+              const ScrambleText(
+                text: 'IL CALCIO, OGNI GIORNO.',
                 style: TextStyle(
                   fontSize: 10,
                   letterSpacing: 2,
@@ -1014,8 +1014,8 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel>
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      SizedBox(
-        height: 220,
+      StackedCards(
+        height: 236,
         child: PageView.builder(
           controller: _controller,
           itemCount: widget.matches.length,
@@ -1130,8 +1130,9 @@ class Featured extends StatelessWidget {
                       labelColor: tokens.contentOnPitch,
                     ),
                   ),
-                  Text(
-                    match.homeScore == null ? '—' : '${match.homeScore}',
+                  NumberTicker(
+                    value: match.homeScore,
+                    placeholder: '—',
                     style: TextStyle(
                       color: tokens.contentOnPitch,
                       fontSize: 34,
@@ -1146,8 +1147,9 @@ class Featured extends StatelessWidget {
                       style: TextStyle(color: tokens.lime, fontSize: 24),
                     ),
                   ),
-                  Text(
-                    match.awayScore == null ? '—' : '${match.awayScore}',
+                  NumberTicker(
+                    value: match.awayScore,
+                    placeholder: '—',
                     style: TextStyle(
                       color: tokens.contentOnPitch,
                       fontSize: 34,
@@ -1301,23 +1303,44 @@ class MatchRow extends StatelessWidget {
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
                 child: Container(
-                  width: 52,
+                  width: 66,
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   decoration: BoxDecoration(
                     color: tokens.surfaceMuted,
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Text(
-                    match.homeScore == null
-                        ? '–'
-                        : '${match.homeScore} : ${match.awayScore}',
-                    key: ValueKey('${match.homeScore}-${match.awayScore}'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: tokens.contentPrimary,
-                      fontWeight: FontWeight.w900,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      NumberTicker(
+                        value: match.homeScore,
+                        placeholder: '–',
+                        style: TextStyle(
+                          color: tokens.contentPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Text(
+                        ' : ',
+                        style: TextStyle(
+                          color: tokens.contentSecondary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 10,
+                        ),
+                      ),
+                      NumberTicker(
+                        value: match.awayScore,
+                        placeholder: '–',
+                        style: TextStyle(
+                          color: tokens.contentPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1474,8 +1497,8 @@ class _StandingsTable extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          '${item.points}',
+                        NumberTicker(
+                          value: item.points,
                           style: TextStyle(
                             color: tokens.pitch,
                             fontWeight: FontWeight.w900,
@@ -1625,8 +1648,9 @@ class _StandingStat extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        Text(
-          value > 0 && label == 'GD' ? '+$value' : '$value',
+        NumberTicker(
+          value: value,
+          prefix: value > 0 && label == 'GD' ? '+' : '',
           style: TextStyle(
             color: tokens.contentPrimary,
             fontSize: 12,
@@ -2734,24 +2758,28 @@ class _MatchDetailPageState extends State<MatchDetailPage>
                             labelColor: tokens.contentOnPitch,
                           ),
                         ),
-                        Text(
-                          match.homeScore?.toString() ?? '–',
+                        NumberTicker(
+                          value: match.homeScore,
+                          placeholder: '–',
                           style: TextStyle(
                             color: tokens.contentOnPitch,
                             fontSize: 40,
                             fontWeight: FontWeight.w900,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Text(
                           ' : ',
                           style: TextStyle(color: tokens.lime, fontSize: 26),
                         ),
-                        Text(
-                          match.awayScore?.toString() ?? '–',
+                        NumberTicker(
+                          value: match.awayScore,
+                          placeholder: '–',
                           style: TextStyle(
                             color: tokens.contentOnPitch,
                             fontSize: 40,
                             fontWeight: FontWeight.w900,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         Expanded(
