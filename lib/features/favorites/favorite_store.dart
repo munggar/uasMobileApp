@@ -193,7 +193,7 @@ class FavoriteStore extends ChangeNotifier {
       for (final row in cloudCompetitions) {
         final code = row['competition_code'] as String?;
         if (code != null && code.isNotEmpty) {
-          cloudKeys.add('competition:' + code);
+          cloudKeys.add('competition:$code');
         }
       }
 
