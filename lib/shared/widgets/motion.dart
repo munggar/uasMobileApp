@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Short entrance continuity; system Reduce Motion keeps content at rest.
 class EntranceMotion extends StatelessWidget {
